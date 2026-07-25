@@ -11,6 +11,7 @@
 pub mod dto;
 pub mod handlers;
 pub mod openapi;
+pub mod pg;
 
 use axum::routing::{get, post};
 
@@ -22,6 +23,7 @@ pub use handlers::{effective_settings, init_env_overrides};
 /// Плагин настроек.
 pub struct SettingsPlugin;
 
+#[async_trait::async_trait]
 impl Plugin for SettingsPlugin {
     fn manifest(&self) -> PluginManifest {
         PluginManifest {
@@ -32,6 +34,19 @@ impl Plugin for SettingsPlugin {
             requires: &["SettingsRepo"],
             provides: &["settings"],
         }
+    }
+
+    /// Своя таблица настроек — своя реализация порта.
+    async fn provide_ports(
+        &self,
+        storage: &airegistry_kernel::storage::Storage,
+        platform: &mut airegistry_kernel::platform::Platform,
+    ) -> anyhow::Result<()> {
+        platform.provide::<dyn airegistry_kernel::domain::repository::SettingsRepo>(
+            "SettingsRepo",
+            pg::store(storage),
+        );
+        Ok(())
     }
 
     fn openapi(&self) -> Option<utoipa::openapi::OpenApi> {
