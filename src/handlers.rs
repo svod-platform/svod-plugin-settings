@@ -1,0 +1,194 @@
+//! Системные настройки платформы (админ-панель). Только для роли admin.
+//!
+//! Источник истины: БД (`app_settings`) + переопределения из env (env побеждает).
+//! env-поля показываются read-only; правка остальных — в UI.
+use std::sync::OnceLock;
+
+use axum::{Json, extract::State};
+
+use crate::dto::{SettingsResponse, SettingsUpdate};
+use airegistry_kernel::AppState;
+use airegistry_kernel::domain::access::AuthUser;
+use airegistry_kernel::domain::settings::{EnvOverrides, Settings, SmtpSecurity};
+use airegistry_kernel::error::{ApiResult, AppError};
+use airegistry_kernel::session::CurrentUser;
+
+static ENV_OVERRIDES: OnceLock<EnvOverrides> = OnceLock::new();
+
+pub fn init_env_overrides(ov: EnvOverrides) {
+    let _ = ENV_OVERRIDES.set(ov);
+}
+
+fn overrides() -> EnvOverrides {
+    ENV_OVERRIDES.get().cloned().unwrap_or_default()
+}
+
+/// Эффективные настройки: БД + env-переопределения (env побеждает).
+/// Используется и админ-эндпоинтами, и отправкой почты.
+pub async fn effective_settings(state: &AppState) -> ApiResult<Settings> {
+    let mut s = Settings::from_map(
+        &state
+            .require::<dyn airegistry_kernel::domain::repository::SettingsRepo>()
+            .get_settings()
+            .await?,
+    );
+    overrides().apply(&mut s);
+    Ok(s)
+}
+
+/// Переинициализация интеграционных модулей (MDM/ESB/ЕЛК) из эффективных настроек.
+/// Вызывается после сохранения настроек. Возвращает предупреждение, если OIDC
+/// discovery не удался (настройки сохранены, прежний Runtime ЕЛК остался).
+async fn apply_integrations(eff: &Settings) -> Option<String> {
+    airegistry_kernel::settings_hook::changed(eff).await
+}
+
+/// Гейт админ-раздела: гость → 401, иная роль → 403.
+fn require_admin(user: &AuthUser) -> ApiResult<()> {
+    if user.role.is_guest() {
+        return Err(AppError::Unauthorized);
+    }
+    if !user.role.can(airegistry_kernel::authz::caps::ADMIN) {
+        return Err(AppError::Forbidden);
+    }
+    Ok(())
+}
+
+fn to_response(s: &Settings) -> SettingsResponse {
+    SettingsResponse {
+        org_name: s.org_name.clone(),
+        email_enabled: s.email_enabled,
+        smtp_host: s.smtp_host.clone(),
+        smtp_port: s.smtp_port,
+        smtp_security: s.smtp_security.as_str().to_string(),
+        smtp_username: s.smtp_username.clone(),
+        smtp_from: s.smtp_from.clone(),
+        smtp_password_set: !s.smtp_password.is_empty(),
+        oidc_issuer: s.oidc_issuer.clone(),
+        oidc_client_id: s.oidc_client_id.clone(),
+        oidc_redirect_uri: s.oidc_redirect_uri.clone(),
+        oidc_post_login_url: s.oidc_post_login_url.clone(),
+        oidc_client_secret_set: !s.oidc_client_secret.is_empty(),
+        mdm_basic_user: s.mdm_basic_user.clone(),
+        mdm_webhook_token_set: !s.mdm_webhook_token.is_empty(),
+        mdm_basic_password_set: !s.mdm_basic_password.is_empty(),
+        esb_base_url: s.esb_base_url.clone(),
+        esb_username: s.esb_username.clone(),
+        esb_source_system_name: s.esb_source_system_name.clone(),
+        esb_password_set: !s.esb_password.is_empty(),
+        instructions_url: s.instructions_url.clone(),
+        support_email: s.support_email.clone(),
+        support_phone: s.support_phone.clone(),
+        support_ext: s.support_ext.clone(),
+        // Поля, заданные через env — фронт делает их read-only.
+        env_managed: overrides().locked_keys(),
+        warning: None,
+    }
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/settings", tag = "settings",
+    description = "Системные настройки (org/SMTP); env-поля помечены как read-only (admin).",
+    responses((status = 200, body = SettingsResponse), (status = 401), (status = 403))
+)]
+pub async fn get_settings(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+) -> ApiResult<Json<SettingsResponse>> {
+    require_admin(&user)?;
+    Ok(Json(to_response(&effective_settings(&state).await?)))
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/settings", tag = "settings",
+    description = "Сохранить системные настройки; env-поля перекрываются окружением (admin).",
+    request_body = SettingsUpdate,
+    responses((status = 200, body = SettingsResponse), (status = 401), (status = 403))
+)]
+pub async fn put_settings(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Json(req): Json<SettingsUpdate>,
+) -> ApiResult<Json<SettingsResponse>> {
+    require_admin(&user)?;
+    let current = effective_settings(&state).await?;
+    // Пустой/отсутствующий секрет — сохраняем прежний (не затираем).
+    let keep = |input: Option<String>, cur: String| match input {
+        Some(p) if !p.is_empty() => p,
+        _ => cur,
+    };
+    let mut next = Settings {
+        org_name: req.org_name,
+        email_enabled: req.email_enabled,
+        smtp_host: req.smtp_host,
+        smtp_port: req.smtp_port,
+        smtp_security: SmtpSecurity::parse(&req.smtp_security),
+        smtp_username: req.smtp_username,
+        smtp_from: req.smtp_from,
+        smtp_password: keep(req.smtp_password, current.smtp_password),
+        oidc_issuer: req.oidc_issuer,
+        oidc_client_id: req.oidc_client_id,
+        oidc_client_secret: keep(req.oidc_client_secret, current.oidc_client_secret),
+        oidc_redirect_uri: req.oidc_redirect_uri,
+        oidc_post_login_url: req.oidc_post_login_url,
+        mdm_webhook_token: keep(req.mdm_webhook_token, current.mdm_webhook_token),
+        mdm_basic_user: req.mdm_basic_user,
+        mdm_basic_password: keep(req.mdm_basic_password, current.mdm_basic_password),
+        esb_base_url: req.esb_base_url,
+        esb_username: req.esb_username,
+        esb_password: keep(req.esb_password, current.esb_password),
+        esb_source_system_name: req.esb_source_system_name,
+        instructions_url: req.instructions_url.trim().to_string(),
+        support_email: req.support_email.trim().to_string(),
+        support_phone: req.support_phone.trim().to_string(),
+        support_ext: req.support_ext.trim().to_string(),
+    };
+    state
+        .require::<dyn airegistry_kernel::domain::repository::SettingsRepo>()
+        .put_settings(next.to_pairs())
+        .await?;
+    // env-поля всё равно перекрывают — отражаем это в ответе и при reinit.
+    overrides().apply(&mut next);
+    // Переинициализируем интеграции (MDM/ESB/ЕЛК) из новых эффективных настроек.
+    let warning = apply_integrations(&next).await;
+    let mut resp = to_response(&next);
+    resp.warning = warning;
+    Ok(Json(resp))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/settings/test-email", tag = "settings",
+    description = "Отправить тестовое письмо текущему админу (проверка SMTP).",
+    responses(
+        (status = 200, description = "Письмо отправлено"),
+        (status = 400, description = "Email не настроен / адрес не найден", body = airegistry_kernel::error::ErrorBody),
+        (status = 401), (status = 403),
+        (status = 502, description = "Ошибка отправки SMTP", body = airegistry_kernel::error::ErrorBody)
+    )
+)]
+pub async fn test_email(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+) -> ApiResult<Json<serde_json::Value>> {
+    require_admin(&user)?;
+    let s = effective_settings(&state).await?;
+    if !s.email_configured() {
+        return Err(AppError::BadRequest(
+            "Email-канал не настроен: включите его и заполните хост и адрес отправителя".into(),
+        ));
+    }
+    // Адрес берём из справочника людей платформы: раздел настроек не должен
+    // знать, откуда берутся учётки.
+    let to = airegistry_kernel::directory::email_of(&user.sub)
+        .await
+        .ok_or_else(|| AppError::BadRequest("Для вашей учётки не задан email".into()))?;
+    airegistry_kernel::email::send(
+        &s,
+        &to,
+        &format!("{} — тестовое письмо", s.org_name),
+        "Это тестовое сообщение из реестра. Если вы его получили — SMTP настроен корректно.",
+    )
+    .await
+    .map_err(|e| AppError::BadGateway(format!("SMTP: {e}")))?;
+    Ok(Json(serde_json::json!({ "sent": true, "to": to })))
+}

@@ -1,0 +1,49 @@
+//! Плагин «Настройки платформы».
+//!
+//! Хранит настройки в БД (порт `SettingsRepo` — в ядре, он нужен любому
+//! проекту), перекрывает их значениями из окружения, отдаёт админке и проверяет
+//! отправку почты.
+//!
+//! **Чего здесь больше нет.** Раньше этот код собирал конфигурацию ЕЛК, MDM и
+//! шины — то есть оболочка знала поля чужих плагинов, и добавление плагина с
+//! настройками требовало правки общего кода. Теперь настройки просто
+//! раздаются: каждый плагин достаёт своё сам (`Plugin::configure`).
+pub mod dto;
+pub mod handlers;
+pub mod openapi;
+
+use axum::routing::{get, post};
+
+use airegistry_kernel::AppState;
+use airegistry_kernel::plugin::{Plugin, PluginManifest};
+
+pub use handlers::{effective_settings, init_env_overrides};
+
+/// Плагин настроек.
+pub struct SettingsPlugin;
+
+impl Plugin for SettingsPlugin {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest {
+            id: "settings",
+            name: "Настройки платформы",
+            deps: &[],
+            default_enabled: true,
+            requires: &["SettingsRepo"],
+            provides: &["settings"],
+        }
+    }
+
+    fn openapi(&self) -> Option<utoipa::openapi::OpenApi> {
+        Some(<openapi::PluginApi as utoipa::OpenApi>::openapi())
+    }
+
+    fn routes(&self) -> axum::Router<AppState> {
+        axum::Router::new()
+            .route(
+                "/settings",
+                get(handlers::get_settings).put(handlers::put_settings),
+            )
+            .route("/settings/test-email", post(handlers::test_email))
+    }
+}

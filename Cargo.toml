@@ -1,0 +1,14 @@
+[package]
+name = "airegistry-plugin-settings"
+version = "0.1.30"
+edition = "2024"
+
+# Настройки платформы: хранение в БД, перекрытие из окружения, админка и
+# проверка почты. Порт хранения (`SettingsRepo`) — в ядре: он нужен любому
+# проекту; здесь — работа с ними и HTTP-поверхность.
+[dependencies]
+airegistry-kernel = { path = "../../kernel" }
+axum = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+utoipa = { version = "5", features = ["axum_extras", "uuid", "chrono"] }
