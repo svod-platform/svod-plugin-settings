@@ -42,6 +42,8 @@ impl Plugin for SettingsPlugin {
         storage: &airegistry_kernel::storage::Storage,
         platform: &mut airegistry_kernel::platform::Platform,
     ) -> anyhow::Result<()> {
+        // Переопределения из окружения — до первого чтения эффективных настроек.
+        init_env_overrides(handlers::env_overrides_from_env());
         platform.provide::<dyn airegistry_kernel::domain::repository::SettingsRepo>(
             "SettingsRepo",
             pg::store(storage),

@@ -19,6 +19,39 @@ pub fn init_env_overrides(ov: EnvOverrides) {
     let _ = ENV_OVERRIDES.set(ov);
 }
 
+/// Переопределения настроек из окружения: заданные поля перекрывают БД и
+/// показываются в админке read-only.
+///
+/// Разбор живёт здесь, а не в конфигурации хоста: это механизм раздела
+/// настроек. Поля ЕЛК/MDM/шины проходят через него же — плагины получают их
+/// уже эффективными (`Plugin::configure`).
+pub fn env_overrides_from_env() -> EnvOverrides {
+    use airegistry_kernel::config::{flag_opt, secret_var, str_var};
+
+    EnvOverrides {
+        org_name: str_var("ORG_NAME"),
+        email_enabled: flag_opt("EMAIL_ENABLED"),
+        smtp_host: str_var("SMTP_HOST"),
+        smtp_port: str_var("SMTP_PORT").and_then(|v| v.trim().parse().ok()),
+        smtp_security: str_var("SMTP_SECURITY").map(|v| SmtpSecurity::parse(v.trim())),
+        smtp_username: str_var("SMTP_USERNAME"),
+        smtp_password: secret_var("SMTP_PASSWORD"),
+        smtp_from: str_var("SMTP_FROM"),
+        oidc_issuer: str_var("OIDC_ISSUER"),
+        oidc_client_id: str_var("OIDC_CLIENT_ID"),
+        oidc_client_secret: secret_var("OIDC_CLIENT_SECRET"),
+        oidc_redirect_uri: str_var("OIDC_REDIRECT_URI"),
+        oidc_post_login_url: str_var("OIDC_POST_LOGIN_URL"),
+        mdm_webhook_token: str_var("MDM_WEBHOOK_TOKEN"),
+        mdm_basic_user: str_var("MDM_BASIC_USER"),
+        mdm_basic_password: secret_var("MDM_BASIC_PASSWORD"),
+        esb_base_url: str_var("ESB_BASE_URL").map(|s| s.trim_end_matches('/').to_string()),
+        esb_username: str_var("ESB_USERNAME"),
+        esb_password: secret_var("ESB_PASSWORD"),
+        esb_source_system_name: str_var("ESB_SOURCE_SYSTEM_NAME"),
+    }
+}
+
 fn overrides() -> EnvOverrides {
     ENV_OVERRIDES.get().cloned().unwrap_or_default()
 }
