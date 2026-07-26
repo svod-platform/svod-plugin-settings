@@ -12,6 +12,7 @@ pub mod dto;
 pub mod handlers;
 pub mod openapi;
 pub mod pg;
+mod schema_sql;
 
 use airegistry_kernel::platform::Port;
 use axum::routing::{get, post};
@@ -54,6 +55,11 @@ impl Plugin for SettingsPlugin {
 
     fn openapi(&self) -> Option<utoipa::openapi::OpenApi> {
         Some(<openapi::PluginApi as utoipa::OpenApi>::openapi())
+    }
+
+    /// Свои таблицы плагин привозит с собой.
+    fn migrations(&self) -> &'static [airegistry_kernel::migrations::Migration] {
+        schema_sql::MIGRATIONS
     }
 
     fn routes(&self) -> axum::Router<AppState> {
