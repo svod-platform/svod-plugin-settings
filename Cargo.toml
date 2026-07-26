@@ -1,13 +1,15 @@
 [package]
 name = "airegistry-plugin-settings"
-version = "0.1.30"
+version = "0.1.0"
+# Версионируется независимо от продукта: совместимость с ядром и другими
+# плагинами объявлена в паспорте (`PluginManifest`) и проверяется на старте.
 edition = "2024"
 
 # Настройки платформы: хранение в БД, перекрытие из окружения, админка и
 # проверка почты. Порт хранения (`SettingsRepo`) — в ядре: он нужен любому
 # проекту; здесь — работа с ними и HTTP-поверхность.
 [dependencies]
-airegistry-kernel = { path = "../../kernel" }
+airegistry-kernel = { path = "../../kernel", version = "0.1" }
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

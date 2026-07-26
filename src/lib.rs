@@ -28,6 +28,8 @@ impl Plugin for SettingsPlugin {
     fn manifest(&self) -> PluginManifest {
         PluginManifest {
             id: "settings",
+            version: env!("CARGO_PKG_VERSION"),
+            kernel: ">=0.1, <0.2",
             name: "Настройки платформы",
             deps: &[],
             default_enabled: true,
