@@ -59,12 +59,20 @@ fn overrides() -> EnvOverrides {
 /// Эффективные настройки: БД + env-переопределения (env побеждает).
 /// Используется и админ-эндпоинтами, и отправкой почты.
 pub async fn effective_settings(state: &AppState) -> ApiResult<Settings> {
-    let mut s = Settings::from_map(
-        &state
+    effective_from(
+        state
             .require::<dyn airegistry_kernel::domain::repository::SettingsRepo>()
-            .get_settings()
-            .await?,
-    );
+            .as_ref(),
+    )
+    .await
+}
+
+/// То же, но от самого хранилища — нужно на старте, когда реестр служб ещё
+/// собирается и состояния приложения нет.
+pub async fn effective_from(
+    repo: &dyn airegistry_kernel::domain::repository::SettingsRepo,
+) -> ApiResult<Settings> {
+    let mut s = Settings::from_map(&repo.get_settings().await?);
     overrides().apply(&mut s);
     Ok(s)
 }
@@ -191,6 +199,11 @@ pub async fn put_settings(
         .await?;
     // env-поля всё равно перекрывают — отражаем это в ответе и при reinit.
     overrides().apply(&mut next);
+    // Обновляем снимок: его читают почта, интерфейс и интеграции — им не нужно
+    // знать про раздел настроек, только про снимок в реестре.
+    if let Some(snap) = state.get::<airegistry_kernel::settings_snapshot::SettingsSnapshot>() {
+        snap.set(next.clone());
+    }
     // Переинициализируем интеграции (MDM/ESB/ЕЛК) из новых эффективных настроек.
     let warning = apply_integrations(&state, &next);
     let mut resp = to_response(&next);
