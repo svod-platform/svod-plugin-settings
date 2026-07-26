@@ -78,10 +78,10 @@ async fn apply_integrations(eff: &Settings) -> Option<String> {
 
 /// Гейт админ-раздела: гость → 401, иная роль → 403.
 fn require_admin(user: &AuthUser) -> ApiResult<()> {
-    if user.role.is_guest() {
+    if user.is_guest() {
         return Err(AppError::Unauthorized);
     }
-    if !user.role.can(airegistry_kernel::authz::caps::ADMIN) {
+    if !user.can(airegistry_kernel::authz::caps::ADMIN) {
         return Err(AppError::Forbidden);
     }
     Ok(())
