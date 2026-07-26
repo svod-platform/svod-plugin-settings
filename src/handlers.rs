@@ -69,11 +69,20 @@ pub async fn effective_settings(state: &AppState) -> ApiResult<Settings> {
     Ok(s)
 }
 
-/// Переинициализация интеграционных модулей (MDM/ESB/ЕЛК) из эффективных настроек.
-/// Вызывается после сохранения настроек. Возвращает предупреждение, если OIDC
-/// discovery не удался (настройки сохранены, прежний Runtime ЕЛК остался).
-async fn apply_integrations(eff: &Settings) -> Option<String> {
-    airegistry_kernel::settings_hook::changed(eff).await
+/// Раздать изменившиеся настройки плагинам (`Plugin::configure`): ЕЛК, MDM и
+/// шина переинициализируются из них на лету.
+///
+/// Раньше здесь звался отдельный шов ядра `settings_hook` — его никто не
+/// закрывал с тех пор, как появился `configure`, то есть настройки сохранялись,
+/// а интеграции молча оставались прежними до перезапуска.
+fn apply_integrations(state: &AppState, eff: &Settings) -> Option<String> {
+    match state.get::<airegistry_kernel::plugin::PluginRegistry>() {
+        Some(reg) => {
+            reg.configure_all(state, eff);
+            None
+        }
+        None => None,
+    }
 }
 
 /// Гейт админ-раздела: гость → 401, иная роль → 403.
@@ -183,7 +192,7 @@ pub async fn put_settings(
     // env-поля всё равно перекрывают — отражаем это в ответе и при reinit.
     overrides().apply(&mut next);
     // Переинициализируем интеграции (MDM/ESB/ЕЛК) из новых эффективных настроек.
-    let warning = apply_integrations(&next).await;
+    let warning = apply_integrations(&state, &next);
     let mut resp = to_response(&next);
     resp.warning = warning;
     Ok(Json(resp))
@@ -212,7 +221,7 @@ pub async fn test_email(
     }
     // Адрес берём из справочника людей платформы: раздел настроек не должен
     // знать, откуда берутся учётки.
-    let to = airegistry_kernel::directory::email_of(&user.sub)
+    let to = airegistry_kernel::directory::email_of(&state, &user.sub)
         .await
         .ok_or_else(|| AppError::BadRequest("Для вашей учётки не задан email".into()))?;
     airegistry_kernel::email::send(
