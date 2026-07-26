@@ -36,7 +36,8 @@ impl Plugin for SettingsPlugin {
             deps: &[],
             default_enabled: true,
             requires: &[<dyn airegistry_kernel::domain::repository::SettingsRepo as Port>::NAME],
-            provides: &["settings"],
+            provides: &[],
+            features: &["settings"],
         }
     }
 

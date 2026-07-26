@@ -248,3 +248,73 @@ pub async fn test_email(
     .map_err(|e| AppError::BadGateway(format!("SMTP: {e}")))?;
     Ok(Json(serde_json::json!({ "sent": true, "to": to })))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn from_db(pairs: &[(&str, &str)]) -> Settings {
+        Settings::from_map(
+            &pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        )
+    }
+
+    /// Главное правило раздела: окружение ПЕРЕКРЫВАЕТ базу, а не наоборот.
+    /// В проде им закрепляют то, что нельзя менять из админки.
+    #[test]
+    fn environment_overrides_database() {
+        let mut s = from_db(&[("org_name", "Из базы"), ("smtp_host", "db.example")]);
+        assert_eq!(s.org_name, "Из базы");
+
+        EnvOverrides {
+            org_name: Some("Из окружения".into()),
+            ..Default::default()
+        }
+        .apply(&mut s);
+
+        assert_eq!(s.org_name, "Из окружения", "env побеждает");
+        assert_eq!(
+            s.smtp_host, "db.example",
+            "не заданное в env остаётся из базы"
+        );
+    }
+
+    /// Перекрытые поля показываются в админке только для чтения — иначе
+    /// администратор правит значение, сохраняет и не понимает, почему не
+    /// изменилось.
+    #[test]
+    fn locked_keys_list_what_environment_holds() {
+        let ov = EnvOverrides {
+            org_name: Some("X".into()),
+            oidc_issuer: Some("https://elk".into()),
+            ..Default::default()
+        };
+        let locked = ov.locked_keys();
+        assert!(locked.contains(&"orgName".to_string()), "{locked:?}");
+        assert!(locked.contains(&"oidcIssuer".to_string()), "{locked:?}");
+        assert!(
+            !locked.contains(&"smtpHost".to_string()),
+            "не заданное в env остаётся редактируемым"
+        );
+    }
+
+    /// Пустое значение в окружении = «не задано»: иначе пустая переменная в
+    /// docker-compose молча стирает настройку из базы.
+    #[test]
+    fn empty_environment_value_is_absent_not_empty() {
+        unsafe {
+            std::env::set_var("ORG_NAME", "   ");
+            std::env::set_var("SMTP_HOST", "");
+        }
+        let ov = env_overrides_from_env();
+        assert!(ov.org_name.is_none(), "пробелы — не значение");
+        assert!(ov.smtp_host.is_none(), "пустая строка — не значение");
+        unsafe {
+            std::env::remove_var("ORG_NAME");
+            std::env::remove_var("SMTP_HOST");
+        }
+    }
+}
