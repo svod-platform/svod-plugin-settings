@@ -224,7 +224,8 @@ pub async fn test_email(
     let to = airegistry_kernel::directory::email_of(&state, &user.sub)
         .await
         .ok_or_else(|| AppError::BadRequest("Для вашей учётки не задан email".into()))?;
-    airegistry_kernel::email::send(
+    airegistry_kernel::mailer::send(
+        &state,
         &s,
         &to,
         &format!("{} — тестовое письмо", s.org_name),
