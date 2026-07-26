@@ -13,6 +13,7 @@ pub mod handlers;
 pub mod openapi;
 pub mod pg;
 
+use airegistry_kernel::platform::Port;
 use axum::routing::{get, post};
 
 use airegistry_kernel::AppState;
@@ -33,7 +34,7 @@ impl Plugin for SettingsPlugin {
             name: "Настройки платформы",
             deps: &[],
             default_enabled: true,
-            requires: &["SettingsRepo"],
+            requires: &[<dyn airegistry_kernel::domain::repository::SettingsRepo as Port>::NAME],
             provides: &["settings"],
         }
     }
@@ -46,10 +47,8 @@ impl Plugin for SettingsPlugin {
     ) -> anyhow::Result<()> {
         // Переопределения из окружения — до первого чтения эффективных настроек.
         init_env_overrides(handlers::env_overrides_from_env());
-        platform.provide::<dyn airegistry_kernel::domain::repository::SettingsRepo>(
-            "SettingsRepo",
-            pg::store(storage),
-        );
+        platform
+            .provide::<dyn airegistry_kernel::domain::repository::SettingsRepo>(pg::store(storage));
         Ok(())
     }
 
