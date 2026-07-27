@@ -10,9 +10,9 @@ use async_trait::async_trait;
 use diesel::prelude::*;
 use diesel_async::RunQueryDsl;
 
-use airegistry_kernel::domain::repository::SettingsRepo;
-use airegistry_kernel::error::ApiResult;
-use airegistry_kernel::storage::{PgPool, Storage, internal};
+use svod_kernel::domain::repository::SettingsRepo;
+use svod_kernel::error::ApiResult;
+use svod_kernel::storage::{PgPool, Storage, internal};
 
 diesel::table! {
     app_settings (key) {

@@ -14,11 +14,11 @@ pub mod openapi;
 pub mod pg;
 mod schema_sql;
 
-use airegistry_kernel::platform::Port;
 use axum::routing::{get, post};
+use svod_kernel::platform::Port;
 
-use airegistry_kernel::AppState;
-use airegistry_kernel::plugin::{Plugin, PluginManifest};
+use svod_kernel::AppState;
+use svod_kernel::plugin::{Plugin, PluginManifest};
 
 pub use handlers::{effective_settings, init_env_overrides};
 
@@ -35,7 +35,7 @@ impl Plugin for SettingsPlugin {
             name: "Настройки платформы",
             deps: &[],
             default_enabled: true,
-            requires: &[<dyn airegistry_kernel::domain::repository::SettingsRepo as Port>::NAME],
+            requires: &[<dyn svod_kernel::domain::repository::SettingsRepo as Port>::NAME],
             provides: &[],
             features: &["settings"],
         }
@@ -44,13 +44,12 @@ impl Plugin for SettingsPlugin {
     /// Своя таблица настроек — своя реализация порта.
     async fn provide_ports(
         &self,
-        storage: &airegistry_kernel::storage::Storage,
-        platform: &mut airegistry_kernel::platform::Platform,
+        storage: &svod_kernel::storage::Storage,
+        platform: &mut svod_kernel::platform::Platform,
     ) -> anyhow::Result<()> {
         // Переопределения из окружения — до первого чтения эффективных настроек.
         init_env_overrides(handlers::env_overrides_from_env());
-        platform
-            .provide::<dyn airegistry_kernel::domain::repository::SettingsRepo>(pg::store(storage));
+        platform.provide::<dyn svod_kernel::domain::repository::SettingsRepo>(pg::store(storage));
         Ok(())
     }
 
@@ -59,7 +58,7 @@ impl Plugin for SettingsPlugin {
     }
 
     /// Свои таблицы плагин привозит с собой.
-    fn migrations(&self) -> &'static [airegistry_kernel::migrations::Migration] {
+    fn migrations(&self) -> &'static [svod_kernel::migrations::Migration] {
         schema_sql::MIGRATIONS
     }
 

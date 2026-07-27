@@ -7,11 +7,11 @@ use std::sync::OnceLock;
 use axum::{Json, extract::State};
 
 use crate::dto::{SettingsResponse, SettingsUpdate};
-use airegistry_kernel::AppState;
-use airegistry_kernel::domain::access::AuthUser;
-use airegistry_kernel::domain::settings::{EnvOverrides, Settings, SmtpSecurity};
-use airegistry_kernel::error::{ApiResult, AppError};
-use airegistry_kernel::session::CurrentUser;
+use svod_kernel::AppState;
+use svod_kernel::domain::access::AuthUser;
+use svod_kernel::domain::settings::{EnvOverrides, Settings, SmtpSecurity};
+use svod_kernel::error::{ApiResult, AppError};
+use svod_kernel::session::CurrentUser;
 
 static ENV_OVERRIDES: OnceLock<EnvOverrides> = OnceLock::new();
 
@@ -26,7 +26,7 @@ pub fn init_env_overrides(ov: EnvOverrides) {
 /// настроек. Поля ЕЛК/MDM/шины проходят через него же — плагины получают их
 /// уже эффективными (`Plugin::configure`).
 pub fn env_overrides_from_env() -> EnvOverrides {
-    use airegistry_kernel::config::{flag_opt, secret_var, str_var};
+    use svod_kernel::config::{flag_opt, secret_var, str_var};
 
     EnvOverrides {
         org_name: str_var("ORG_NAME"),
@@ -61,7 +61,7 @@ fn overrides() -> EnvOverrides {
 pub async fn effective_settings(state: &AppState) -> ApiResult<Settings> {
     effective_from(
         state
-            .require::<dyn airegistry_kernel::domain::repository::SettingsRepo>()
+            .require::<dyn svod_kernel::domain::repository::SettingsRepo>()
             .as_ref(),
     )
     .await
@@ -70,7 +70,7 @@ pub async fn effective_settings(state: &AppState) -> ApiResult<Settings> {
 /// То же, но от самого хранилища — нужно на старте, когда реестр служб ещё
 /// собирается и состояния приложения нет.
 pub async fn effective_from(
-    repo: &dyn airegistry_kernel::domain::repository::SettingsRepo,
+    repo: &dyn svod_kernel::domain::repository::SettingsRepo,
 ) -> ApiResult<Settings> {
     let mut s = Settings::from_map(&repo.get_settings().await?);
     overrides().apply(&mut s);
@@ -84,7 +84,7 @@ pub async fn effective_from(
 /// закрывал с тех пор, как появился `configure`, то есть настройки сохранялись,
 /// а интеграции молча оставались прежними до перезапуска.
 fn apply_integrations(state: &AppState, eff: &Settings) -> Option<String> {
-    match state.get::<airegistry_kernel::plugin::PluginRegistry>() {
+    match state.get::<svod_kernel::plugin::PluginRegistry>() {
         Some(reg) => {
             reg.configure_all(state, eff);
             None
@@ -98,7 +98,7 @@ fn require_admin(user: &AuthUser) -> ApiResult<()> {
     if user.is_guest() {
         return Err(AppError::Unauthorized);
     }
-    if !user.can(airegistry_kernel::authz::caps::ADMIN) {
+    if !user.can(svod_kernel::authz::caps::ADMIN) {
         return Err(AppError::Forbidden);
     }
     Ok(())
@@ -194,14 +194,14 @@ pub async fn put_settings(
         support_ext: req.support_ext.trim().to_string(),
     };
     state
-        .require::<dyn airegistry_kernel::domain::repository::SettingsRepo>()
+        .require::<dyn svod_kernel::domain::repository::SettingsRepo>()
         .put_settings(next.to_pairs())
         .await?;
     // env-поля всё равно перекрывают — отражаем это в ответе и при reinit.
     overrides().apply(&mut next);
     // Обновляем снимок: его читают почта, интерфейс и интеграции — им не нужно
     // знать про раздел настроек, только про снимок в реестре.
-    if let Some(snap) = state.get::<airegistry_kernel::settings_snapshot::SettingsSnapshot>() {
+    if let Some(snap) = state.get::<svod_kernel::settings_snapshot::SettingsSnapshot>() {
         snap.set(next.clone());
     }
     // Переинициализируем интеграции (MDM/ESB/ЕЛК) из новых эффективных настроек.
@@ -216,9 +216,9 @@ pub async fn put_settings(
     description = "Отправить тестовое письмо текущему админу (проверка SMTP).",
     responses(
         (status = 200, description = "Письмо отправлено"),
-        (status = 400, description = "Email не настроен / адрес не найден", body = airegistry_kernel::error::ErrorBody),
+        (status = 400, description = "Email не настроен / адрес не найден", body = svod_kernel::error::ErrorBody),
         (status = 401), (status = 403),
-        (status = 502, description = "Ошибка отправки SMTP", body = airegistry_kernel::error::ErrorBody)
+        (status = 502, description = "Ошибка отправки SMTP", body = svod_kernel::error::ErrorBody)
     )
 )]
 pub async fn test_email(
@@ -234,10 +234,10 @@ pub async fn test_email(
     }
     // Адрес берём из справочника людей платформы: раздел настроек не должен
     // знать, откуда берутся учётки.
-    let to = airegistry_kernel::directory::email_of(&state, &user.sub)
+    let to = svod_kernel::directory::email_of(&state, &user.sub)
         .await
         .ok_or_else(|| AppError::BadRequest("Для вашей учётки не задан email".into()))?;
-    airegistry_kernel::mailer::send(
+    svod_kernel::mailer::send(
         &state,
         &s,
         &to,

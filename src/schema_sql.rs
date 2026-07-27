@@ -8,7 +8,7 @@
 //! отметкой-признаком: если таблица уже есть (её создали общие миграции), она
 //! отмечается как применённая и НЕ выполняется. В новом проекте, где таблиц
 //! нет, плагин создаёт их сам — ради этого перенос и делается.
-use airegistry_kernel::migrations::Migration;
+use svod_kernel::migrations::Migration;
 
 /// Настройки платформы.
 pub const MIGRATIONS: &[Migration] = &[Migration::baseline(
