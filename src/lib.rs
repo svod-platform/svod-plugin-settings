@@ -41,7 +41,8 @@ impl Plugin for SettingsPlugin {
         }
     }
 
-    /// Своя таблица настроек — своя реализация порта.
+    /// Своя таблица настроек — своя реализация порта, плюс снимок эффективных
+    /// настроек для всех остальных.
     async fn provide_ports(
         &self,
         storage: &svod_kernel::storage::Storage,
@@ -49,7 +50,18 @@ impl Plugin for SettingsPlugin {
     ) -> anyhow::Result<()> {
         // Переопределения из окружения — до первого чтения эффективных настроек.
         init_env_overrides(handlers::env_overrides_from_env());
-        platform.provide::<dyn svod_kernel::domain::repository::SettingsRepo>(pg::store(storage));
+        let repo = pg::store(storage);
+        platform.provide::<dyn svod_kernel::domain::repository::SettingsRepo>(repo.clone());
+        // Снимок настроек (БД ∪ окружение) кладём В РЕЕСТР, а не оставляем
+        // читателям добывать его самим: его спрашивают почта, интерфейс,
+        // уведомления и интеграции, и спрашивают ДО того, как админ что-нибудь
+        // сохранит. Без записи в реестр `settings_snapshot::current` отдавал
+        // значения по умолчанию, и вход через ЕЛК, приём MDM, шина и почта
+        // поднимались выключенными при полностью заданном окружении.
+        let eff = handlers::effective_from(repo.as_ref()).await?;
+        platform.provide::<svod_kernel::settings_snapshot::SettingsSnapshot>(std::sync::Arc::new(
+            svod_kernel::settings_snapshot::SettingsSnapshot::new(eff),
+        ));
         Ok(())
     }
 
@@ -69,5 +81,78 @@ impl Plugin for SettingsPlugin {
                 get(handlers::get_settings).put(handlers::put_settings),
             )
             .route("/settings/test-email", post(handlers::test_email))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use svod_kernel::domain::repository::SettingsRepo;
+    use svod_kernel::settings_snapshot::SettingsSnapshot;
+    use svod_kernel::storage::Storage;
+
+    /// Снимок настроек ДОЛЖЕН оказаться в реестре служб уже на выдаче портов.
+    ///
+    /// Его читают почта, интерфейс, уведомления и интеграции — и читают на
+    /// старте, до того как админ что-нибудь сохранит. Пока снимка в реестре не
+    /// было, `settings_snapshot::current` молча отдавал значения по умолчанию:
+    /// вход через ЕЛК, приём MDM, шина и почта поднимались ВЫКЛЮЧЕННЫМИ при
+    /// полностью заданном окружении, и заметить это можно было только в бою.
+    #[tokio::test]
+    async fn provide_ports_registers_settings_snapshot() {
+        let storage = Storage::Memory { seed_demo: false };
+        let mut platform = svod_kernel::platform::Platform::new();
+        SettingsPlugin
+            .provide_ports(&storage, &mut platform)
+            .await
+            .expect("provide_ports");
+
+        assert!(
+            platform.get::<SettingsSnapshot>().is_some(),
+            "снимок настроек не положен в реестр — читатели получат значения по умолчанию"
+        );
+    }
+
+    /// И снимок несёт СОХРАНЁННЫЕ значения, а не пустые: иначе он есть, но врёт.
+    #[tokio::test]
+    async fn snapshot_carries_saved_settings() {
+        let storage = Storage::Memory { seed_demo: false };
+        let mut platform = svod_kernel::platform::Platform::new();
+        SettingsPlugin
+            .provide_ports(&storage, &mut platform)
+            .await
+            .expect("provide_ports");
+
+        // Сохраняем через тот же порт, которым пользуется админка, и собираем
+        // порты заново — так поднимается процесс после перезапуска.
+        platform
+            .get::<dyn SettingsRepo>()
+            .expect("порт настроек")
+            .put_settings(vec![(
+                "mdm_webhook_token".to_string(),
+                "токен-из-базы".to_string(),
+            )])
+            .await
+            .expect("put_settings");
+
+        let saved = platform
+            .get::<dyn SettingsRepo>()
+            .expect("порт настроек")
+            .get_settings()
+            .await
+            .expect("get_settings");
+        assert_eq!(
+            saved.get("mdm_webhook_token").map(String::as_str),
+            Some("токен-из-базы")
+        );
+
+        let snap =
+            handlers::effective_from(platform.get::<dyn SettingsRepo>().expect("порт").as_ref())
+                .await
+                .expect("эффективные настройки");
+        assert_eq!(
+            snap.mdm_webhook_token, "токен-из-базы",
+            "снимок собирается мимо сохранённых значений"
+        );
     }
 }

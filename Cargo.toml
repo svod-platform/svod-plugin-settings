@@ -21,3 +21,7 @@ diesel = { version = "2.3", default-features = false, features = [
 	"postgres_backend",
 ] }
 diesel-async = { version = "0.9", features = ["postgres", "deadpool"] }
+# Среда для тестов плагина. Обычной зависимостью, а не dev: крейт подключён к
+# продукту путём и не входит в его workspace, а у не-участника workspace
+# dev-зависимости не работают вовсе (`cargo test -p` отказывается собирать).
+tokio = { version = "1", features = ["rt", "macros"] }
