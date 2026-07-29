@@ -1,0 +1,65 @@
+name: Release
+
+# Выпуск версии крейта в приватный реестр «Свода».
+#
+# Версия неизменна: опубликованную заменить нельзя, только выпустить следующую.
+# Поэтому публикует конвейер и только после зелёных проверок — иначе реестр
+# штампует непроверенные срезы, а это хуже сабмодулей: указатель сабмодуля
+# можно отыграть назад, версию — нет.
+#
+# Порядок выпуска: поднять version в Cargo.toml → влить в main → поставить тег
+# vX.Y.Z. Тег и версия в манифесте должны совпадать, иначе задание падает до
+# публикации.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+env:
+  CARGO_REGISTRIES_HSE_T1_FKN_INDEX: sparse+https://crates.trusted-ai.ru/api/v1/crates/
+  CARGO_REGISTRIES_HSE_T1_FKN_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+  CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS: cargo:token
+
+jobs:
+  publish:
+    name: Проверки и публикация
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install libpq
+        run: sudo apt-get update && sudo apt-get install -y libpq-dev
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      # Тег — это обещание «вот проверенный срез». Проверяем ЗДЕСЬ, а не
+      # надеемся на прогон по ветке: тег могли поставить на что угодно.
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Tests
+        run: cargo test --all
+
+      # Расхождение тега и манифеста означает, что в реестр уедет НЕ та версия,
+      # которую пометили. Ловим до публикации — после уже не исправить.
+      - name: Тег совпадает с версией в манифесте
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "$TAG" != "$VER" ]; then
+            echo "тег $TAG, а в Cargo.toml $VER" >&2
+            exit 1
+          fi
+          echo "версия $VER"
+
+      - name: Публикация
+        run: cargo publish --registry hse-t1-fkn
