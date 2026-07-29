@@ -26,18 +26,31 @@ jobs:
       # окружения — он ищет их в credential.helper и падает на приватном ядре.
       # Системный git это умеет, поэтому доверяем выборку ему.
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      # Токен виден помощнику учётных данных ниже. Ядро приватное, а штатный
+      # GITHUB_TOKEN видит только свой репозиторий.
+      GIT_ASKPASS_TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
-      # Ядро подключено git-зависимостью и лежит в приватном репозитории.
-      # Штатный GITHUB_TOKEN видит только свой репозиторий, поэтому нужен токен
-      # организации на чтение. Подставляем его в адреса github.com — так его
-      # увидит и cargo, который про секреты Actions ничего не знает.
+      # Доступ к приватному ядру — помощником, а НЕ подстановкой адреса с
+      # зашитым токеном.
+      #
+      # Почему так. Первая версия писала `url.<адрес с токеном>.insteadOf`, и на
+      # СВОЁМ раннере это дало две беды. Домашний каталог там переживает прогон
+      # (в отличие от раннеров GitHub), поэтому `git config --global` не заменял
+      # запись, а добавлял ещё одну: от прогонов, стартовавших до появления
+      # секрета, осталась подстановка с ПУСТЫМ токеном, git брал первую
+      # подходящую — и все выборки уходили без учётных данных. Вторая беда
+      # тише: рабочий токен оставался лежать открытым текстом в ~/.gitconfig
+      # общей машины.
+      #
+      # Помощник обеих бед лишён: на диск токен не попадает, а `--unset-all`
+      # делает шаг идемпотентным при любом числе прогонов.
       - name: Доступ к приватному ядру
         run: |
-          git config --global \
-            url."https://x-access-token:${{ secrets.SUBMODULES_TOKEN }}@github.com/".insteadOf \
-            "https://github.com/"
+          git config --global --unset-all credential."https://github.com".helper || true
+          git config --global credential."https://github.com".helper \
+            '!f() { echo username=x-access-token; echo "password=$GIT_ASKPASS_TOKEN"; }; f'
 
       # diesel с postgres_backend линкуется с libpq.
       - name: Install libpq
