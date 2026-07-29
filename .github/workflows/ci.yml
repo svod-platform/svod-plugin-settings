@@ -1,0 +1,61 @@
+name: CI
+
+# Крейт платформы «Свод» проверяется ТАМ, где живёт. Раньше его тесты гонял
+# только продукт, да и то не гонял: крейты подключены к нему путём, но не входят
+# в его workspace — cargo их собирает, а юнит-тесты пропускает. После выноса
+# платформы в отдельные репозитории проверки молча замолчали, и так проехала
+# регрессия со снимком настроек.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Проверки крейта
+    # Раннер переключается переменной репозитория RUNNER (Settings → Variables):
+    # пусто — раннеры GitHub, `self-hosted` — свой.
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    env:
+      # Встроенный в cargo клиент git не умеет брать учётные данные из
+      # окружения — он ищет их в credential.helper и падает на приватном ядре.
+      # Системный git это умеет, поэтому доверяем выборку ему.
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      # Ядро подключено git-зависимостью и лежит в приватном репозитории.
+      # Штатный GITHUB_TOKEN видит только свой репозиторий, поэтому нужен токен
+      # организации на чтение. Подставляем его в адреса github.com — так его
+      # увидит и cargo, который про секреты Actions ничего не знает.
+      - name: Доступ к приватному ядру
+        run: |
+          git config --global \
+            url."https://x-access-token:${{ secrets.SUBMODULES_TOKEN }}@github.com/".insteadOf \
+            "https://github.com/"
+
+      # diesel с postgres_backend линкуется с libpq.
+      - name: Install libpq
+        run: sudo apt-get update && sudo apt-get install -y libpq-dev
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Tests
+        run: cargo test --all
