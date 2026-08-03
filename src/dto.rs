@@ -46,6 +46,13 @@ pub struct SettingsResponse {
     pub support_phone: String,
     pub support_ext: String,
 
+    // ── LLM-микросервис ─────────────────────────────────────────
+    pub webui_url: String,
+    pub webui_model: String,
+    pub webui_system_prompt: String,
+    /// Токен LLM-шлюза сохранён (значение наружу не отдаётся).
+    pub webui_token_set: bool,
+
     /// Поля, заданные через env (read-only в админке): orgName, smtpHost, …
     pub env_managed: Vec<String>,
     /// Необязательное предупреждение по итогам сохранения (напр. OIDC discovery).
@@ -111,4 +118,15 @@ pub struct SettingsUpdate {
     pub support_phone: String,
     #[serde(default)]
     pub support_ext: String,
+
+    // ── LLM-микросервис ─────────────────────────────────────────
+    #[serde(default)]
+    pub webui_url: String,
+    #[serde(default)]
+    pub webui_model: String,
+    #[serde(default)]
+    pub webui_system_prompt: String,
+    /// Пустой/отсутствующий — оставить прежний.
+    #[serde(default)]
+    pub webui_token: Option<String>,
 }

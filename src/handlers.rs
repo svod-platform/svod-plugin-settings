@@ -49,6 +49,10 @@ pub fn env_overrides_from_env() -> EnvOverrides {
         esb_username: str_var("ESB_USERNAME"),
         esb_password: secret_var("ESB_PASSWORD"),
         esb_source_system_name: str_var("ESB_SOURCE_SYSTEM_NAME"),
+        webui_url: str_var("WEBUI_URL"),
+        webui_token: secret_var("WEBUI_TOKEN"),
+        webui_model: str_var("WEBUI_MODEL"),
+        webui_system_prompt: str_var("WEBUI_SYSTEM_PROMPT"),
     }
 }
 
@@ -130,6 +134,10 @@ fn to_response(s: &Settings) -> SettingsResponse {
         support_email: s.support_email.clone(),
         support_phone: s.support_phone.clone(),
         support_ext: s.support_ext.clone(),
+        webui_url: s.webui_url.clone(),
+        webui_model: s.webui_model.clone(),
+        webui_system_prompt: s.webui_system_prompt.clone(),
+        webui_token_set: !s.webui_token.is_empty(),
         // Поля, заданные через env — фронт делает их read-only.
         env_managed: overrides().locked_keys(),
         warning: None,
@@ -192,6 +200,10 @@ pub async fn put_settings(
         support_email: req.support_email.trim().to_string(),
         support_phone: req.support_phone.trim().to_string(),
         support_ext: req.support_ext.trim().to_string(),
+        webui_url: req.webui_url.trim().to_string(),
+        webui_token: keep(req.webui_token, current.webui_token),
+        webui_model: req.webui_model.trim().to_string(),
+        webui_system_prompt: req.webui_system_prompt,
     };
     state
         .require::<dyn svod_kernel::domain::repository::SettingsRepo>()
