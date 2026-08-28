@@ -1,79 +1,24 @@
 name: Release
 
-# Выпуск версии крейта в приватный реестр «Свода».
+# Выпуск крейта в приватный реестр «Свода».
 #
-# Версия неизменна: опубликованную заменить нельзя, только выпустить следующую.
-# Поэтому публикует конвейер и только после зелёных проверок — иначе реестр
-# штампует непроверенные срезы, а это хуже сабмодулей: указатель сабмодуля
-# можно отыграть назад, версию — нет.
+# Сама логика (проверки, сверка тега с манифестом, публикация) общая для всех
+# крейтов платформы и лежит в svod-infra. Раньше она была здесь, в тринадцати
+# побайтово одинаковых копиях, и любая правка означала тринадцать PR.
 #
-# Порядок выпуска: поднять version в Cargo.toml → влить в main → поставить тег
-# vX.Y.Z. Тег и версия в манифесте должны совпадать, иначе задание падает до
-# публикации.
+# Порядок выпуска не изменился: поднять version в Cargo.toml → влить в main →
+# поставить тег vX.Y.Z.
+
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
 
-env:
-  CARGO_REGISTRIES_HSE_T1_FKN_INDEX: sparse+https://crates.trusted-ai.ru/api/v1/crates/
-  CARGO_REGISTRIES_HSE_T1_FKN_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-  CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS: cargo:token
-
 jobs:
-  publish:
-    name: Проверки и публикация
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install libpq
-        run: sudo apt-get update && sudo apt-get install -y libpq-dev
-
-      - name: Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-
-      # Тег — это обещание «вот проверенный срез». Проверяем ЗДЕСЬ, а не
-      # надеемся на прогон по ветке: тег могли поставить на что угодно.
-      - name: Format
-        run: cargo fmt --all -- --check
-
-      - name: Clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
-
-      - name: Tests
-        run: cargo test --all
-
-      # Расхождение тега и манифеста означает, что в реестр уедет НЕ та версия,
-      # которую пометили. Ловим до публикации — после уже не исправить.
-      - name: Тег совпадает с версией в манифесте
-        run: |
-          TAG="${GITHUB_REF_NAME#v}"
-          VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          if [ "$TAG" != "$VER" ]; then
-            echo "тег $TAG, а в Cargo.toml $VER" >&2
-            exit 1
-          fi
-          echo "версия $VER"
-
-      - name: Публикация
-        # Версия в реестре неизменна, и это правильно. Но повторный тег на УЖЕ
-        # выпущенную версию — не поломка, а «публиковать нечего»: так бывает
-        # после ручной заливки или при перевыпуске тега. Раньше такой прогон
-        # краснел. 27.08.2026 так покраснели четыре выпуска подряд, все
-        # здоровые, — а красное в списке приучает не читать список.
-        #
-        # Любая другая ошибка публикации по-прежнему валит прогон.
-        run: |
-          if out=$(cargo publish --registry hse-t1-fkn 2>&1); then
-            printf '%s\n' "$out"
-          else
-            printf '%s\n' "$out"
-            printf '%s\n' "$out" | grep -q 'already exists on' || exit 1
-            echo "::notice::Версия уже в реестре — публиковать нечего, это не ошибка."
-          fi
+  release:
+    uses: hse-smartmlops/svod-infra/.github/workflows/crate-release.yml@main
+    with:
+      # Раннер вычисляется ЗДЕСЬ: контекст vars в вызванном процессе берётся от
+      # вызывающего, поэтому внутри общего процесса его читать нельзя.
+      runner: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    secrets: inherit
