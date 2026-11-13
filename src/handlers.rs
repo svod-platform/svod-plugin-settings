@@ -251,14 +251,17 @@ pub async fn test_email(
         .ok_or_else(|| AppError::BadRequest("Для вашей учётки не задан email".into()))?;
     let letter = svod_kernel::mailer::Letter {
         product: s.org_name.clone(),
-        title: format!("{} — тестовое письмо", s.org_name),
+        title: "Тестовое письмо".into(),
         lead: "Если вы видите это письмо, почта настроена правильно: уведомления будут \
                приходить на адреса пользователей."
             .into(),
         action: None,
         footnote: "Письмо отправлено кнопкой «Отправить тестовое письмо» в настройках.".into(),
     };
-    svod_kernel::mailer::send_letter(&state, &s, &to, &letter)
+    // В карточке установка уже названа строкой над заголовком, а в списке
+    // писем без неё непонятно, откуда тестовое.
+    let subject = format!("{} — тестовое письмо", s.org_name);
+    svod_kernel::mailer::send_letter_as(&state, &s, &to, &subject, &letter)
         .await
         .map_err(|e| AppError::BadGateway(format!("SMTP: {e}")))?;
     Ok(Json(serde_json::json!({ "sent": true, "to": to })))
