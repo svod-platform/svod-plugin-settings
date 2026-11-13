@@ -249,15 +249,18 @@ pub async fn test_email(
     let to = svod_kernel::directory::email_of(&state, &user.sub)
         .await
         .ok_or_else(|| AppError::BadRequest("Для вашей учётки не задан email".into()))?;
-    svod_kernel::mailer::send(
-        &state,
-        &s,
-        &to,
-        &format!("{} — тестовое письмо", s.org_name),
-        "Это тестовое сообщение из реестра. Если вы его получили — SMTP настроен корректно.",
-    )
-    .await
-    .map_err(|e| AppError::BadGateway(format!("SMTP: {e}")))?;
+    let letter = svod_kernel::mailer::Letter {
+        product: s.org_name.clone(),
+        title: format!("{} — тестовое письмо", s.org_name),
+        lead: "Если вы видите это письмо, почта настроена правильно: уведомления будут \
+               приходить на адреса пользователей."
+            .into(),
+        action: None,
+        footnote: "Письмо отправлено кнопкой «Отправить тестовое письмо» в настройках.".into(),
+    };
+    svod_kernel::mailer::send_letter(&state, &s, &to, &letter)
+        .await
+        .map_err(|e| AppError::BadGateway(format!("SMTP: {e}")))?;
     Ok(Json(serde_json::json!({ "sent": true, "to": to })))
 }
 
