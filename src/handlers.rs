@@ -134,6 +134,7 @@ fn to_response(s: &Settings) -> SettingsResponse {
         support_email: s.support_email.clone(),
         support_phone: s.support_phone.clone(),
         support_ext: s.support_ext.clone(),
+        notify_email_exclude: s.notify_email_exclude.clone(),
         webui_url: s.webui_url.clone(),
         webui_model: s.webui_model.clone(),
         webui_system_prompt: s.webui_system_prompt.clone(),
@@ -204,6 +205,17 @@ pub async fn put_settings(
         webui_token: keep(req.webui_token, current.webui_token),
         webui_model: req.webui_model.trim().to_string(),
         webui_system_prompt: req.webui_system_prompt,
+        notify_email_exclude: {
+            // Хранится строкой через запятую: запятая в логине сломала бы список.
+            let mut v: Vec<String> = req
+                .notify_email_exclude
+                .iter()
+                .map(|x| x.trim().to_string())
+                .filter(|x| !x.is_empty() && !x.contains(','))
+                .collect();
+            v.dedup();
+            v
+        },
     };
     state
         .require::<dyn svod_kernel::domain::repository::SettingsRepo>()
