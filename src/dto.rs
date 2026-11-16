@@ -45,6 +45,8 @@ pub struct SettingsResponse {
     pub support_email: String,
     pub support_phone: String,
     pub support_ext: String,
+    /// Кому из адресатов-ролей (модераторов, администраторов) не слать письма.
+    pub notify_email_exclude: Vec<String>,
 
     // ── LLM-микросервис ─────────────────────────────────────────
     pub webui_url: String,
@@ -118,6 +120,8 @@ pub struct SettingsUpdate {
     pub support_phone: String,
     #[serde(default)]
     pub support_ext: String,
+    #[serde(default)]
+    pub notify_email_exclude: Vec<String>,
 
     // ── LLM-микросервис ─────────────────────────────────────────
     #[serde(default)]
