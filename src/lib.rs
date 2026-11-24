@@ -19,6 +19,7 @@ use svod_kernel::platform::Port;
 
 use svod_kernel::AppState;
 use svod_kernel::plugin::{Plugin, PluginManifest};
+use svod_kernel::storage::Storage;
 
 pub use handlers::{effective_settings, init_env_overrides};
 
@@ -31,11 +32,14 @@ impl Plugin for SettingsPlugin {
         PluginManifest {
             id: "settings",
             version: env!("CARGO_PKG_VERSION"),
-            kernel: ">=0.2, <0.3",
+            kernel: "0.3",
             name: "Настройки платформы",
             deps: &[],
             default_enabled: true,
-            requires: &[<dyn svod_kernel::domain::repository::SettingsRepo as Port>::NAME],
+            requires: &[
+                Storage::NAME,
+                <dyn svod_kernel::domain::repository::SettingsRepo as Port>::NAME,
+            ],
             provides: &[],
             features: &["settings"],
         }
@@ -45,12 +49,12 @@ impl Plugin for SettingsPlugin {
     /// настроек для всех остальных.
     async fn provide_ports(
         &self,
-        storage: &svod_kernel::storage::Storage,
         platform: &mut svod_kernel::platform::Platform,
     ) -> anyhow::Result<()> {
+        let storage = platform.require::<Storage>();
         // Переопределения из окружения — до первого чтения эффективных настроек.
         init_env_overrides(handlers::env_overrides_from_env());
-        let repo = pg::store(storage);
+        let repo = pg::store(&storage);
         platform.provide::<dyn svod_kernel::domain::repository::SettingsRepo>(repo.clone());
         // Снимок настроек (БД ∪ окружение) кладём В РЕЕСТР, а не оставляем
         // читателям добывать его самим: его спрашивают почта, интерфейс,
@@ -89,7 +93,6 @@ mod tests {
     use super::*;
     use svod_kernel::domain::repository::SettingsRepo;
     use svod_kernel::settings_snapshot::SettingsSnapshot;
-    use svod_kernel::storage::Storage;
 
     /// Снимок настроек ДОЛЖЕН оказаться в реестре служб уже на выдаче портов.
     ///
@@ -100,10 +103,10 @@ mod tests {
     /// полностью заданном окружении, и заметить это можно было только в бою.
     #[tokio::test]
     async fn provide_ports_registers_settings_snapshot() {
-        let storage = Storage::Memory { seed_demo: false };
         let mut platform = svod_kernel::platform::Platform::new();
+        platform.provide(std::sync::Arc::new(Storage::Memory { seed_demo: false }));
         SettingsPlugin
-            .provide_ports(&storage, &mut platform)
+            .provide_ports(&mut platform)
             .await
             .expect("provide_ports");
 
@@ -116,10 +119,10 @@ mod tests {
     /// И снимок несёт СОХРАНЁННЫЕ значения, а не пустые: иначе он есть, но врёт.
     #[tokio::test]
     async fn snapshot_carries_saved_settings() {
-        let storage = Storage::Memory { seed_demo: false };
         let mut platform = svod_kernel::platform::Platform::new();
+        platform.provide(std::sync::Arc::new(Storage::Memory { seed_demo: false }));
         SettingsPlugin
-            .provide_ports(&storage, &mut platform)
+            .provide_ports(&mut platform)
             .await
             .expect("provide_ports");
 
