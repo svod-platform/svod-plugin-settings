@@ -32,7 +32,7 @@ impl Plugin for SettingsPlugin {
         PluginManifest {
             id: "settings",
             version: env!("CARGO_PKG_VERSION"),
-            kernel: "0.3",
+            kernel: "0.4",
             name: "Настройки платформы",
             deps: &[],
             default_enabled: true,
