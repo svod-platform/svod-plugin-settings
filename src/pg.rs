@@ -76,11 +76,11 @@ pub struct MemSettings {
 #[async_trait]
 impl SettingsRepo for MemSettings {
     async fn get_settings(&self) -> ApiResult<HashMap<String, String>> {
-        Ok(self.settings.read().unwrap().clone())
+        Ok(self.settings.read().map_err(internal)?.clone())
     }
 
     async fn put_settings(&self, kv: Vec<(String, String)>) -> ApiResult<()> {
-        let mut g = self.settings.write().unwrap();
+        let mut g = self.settings.write().map_err(internal)?;
         for (k, v) in kv {
             g.insert(k, v);
         }
