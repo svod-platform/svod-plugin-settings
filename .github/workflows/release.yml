@@ -16,7 +16,7 @@ on:
 
 jobs:
   release:
-    uses: hse-smartmlops/svod-infra/.github/workflows/crate-release.yml@main
+    uses: svod-platform/svod-infra/.github/workflows/crate-release.yml@main
     with:
       # Раннер вычисляется ЗДЕСЬ: контекст vars в вызванном процессе берётся от
       # вызывающего, поэтому внутри общего процесса его читать нельзя.

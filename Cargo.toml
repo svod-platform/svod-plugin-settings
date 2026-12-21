@@ -1,6 +1,6 @@
 [package]
 name = "svod-plugin-settings"
-version = "0.3.0"
+version = "0.4.0"
 # Версионируется независимо от продукта: совместимость с ядром и другими
 # плагинами объявлена в паспорте (`PluginManifest`) и проверяется на старте.
 edition = "2024"
@@ -9,18 +9,18 @@ edition = "2024"
 # проверка почты. Порт хранения (`SettingsRepo`) — в ядре: он нужен любому
 # проекту; здесь — работа с ними и HTTP-поверхность.
 [dependencies]
-svod-kernel = { version = "0.3", registry = "hse-t1-fkn" }
+svod-kernel = { version = "0.4", registry = "hse-t1-fkn" }
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-utoipa = { version = "6", features = ["axum_extras", "uuid", "chrono"] }
+utoipa = { version = "6", features = ["axum_extras", "uuid"] }
 async-trait = "0.1"
 anyhow = "1"
 # Своя таблица настроек (`app_settings`) — плагин привозит её сам.
-diesel = { version = "2.3", default-features = false, features = [
+diesel = { version = "2.4.1", default-features = false, features = [
 	"postgres_backend",
 ] }
-diesel-async = { version = "0.9", features = ["postgres", "deadpool"] }
+diesel-async = { version = "0.10", features = ["postgres", "deadpool"] }
 # Среда для тестов плагина. Обычной зависимостью, а не dev: крейт подключён к
 # продукту путём и не входит в его workspace, а у не-участника workspace
 # dev-зависимости не работают вовсе (`cargo test -p` отказывается собирать).
