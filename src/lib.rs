@@ -12,19 +12,39 @@ pub mod dto;
 pub mod handlers;
 pub mod openapi;
 pub mod pg;
+mod runtime;
 mod schema_sql;
+mod sources;
+
+use std::sync::Arc;
+
+use anyhow::Context;
+use svod_kernel::domain::repository::SettingsRepo;
+use svod_kernel::domain::settings::EnvOverrides;
+use svod_kernel::settings_snapshot::SettingsSnapshot;
 
 use axum::routing::{get, post};
 use svod_kernel::platform::Port;
 
 use svod_kernel::AppState;
-use svod_kernel::plugin::{Plugin, PluginManifest};
+use svod_kernel::plugin::{Plugin, PluginDep, PluginManifest};
 use svod_kernel::storage::Storage;
 
-pub use handlers::{effective_settings, init_env_overrides};
+pub use handlers::effective_settings;
+pub use runtime::SettingsRuntime;
+pub use sources::{SettingsEnvPlugin, SettingsSource};
 
 /// Плагин настроек.
-pub struct SettingsPlugin;
+pub struct SettingsPlugin {
+    _private: (),
+}
+
+impl SettingsPlugin {
+    /// Хранилище, проверка, схемы и обновление настроек без HTTP и env.
+    pub const fn core() -> Self {
+        Self { _private: () }
+    }
+}
 
 #[async_trait::async_trait]
 impl Plugin for SettingsPlugin {
@@ -36,12 +56,13 @@ impl Plugin for SettingsPlugin {
             name: "Настройки платформы",
             deps: &[],
             default_enabled: true,
-            requires: &[
-                Storage::NAME,
-                <dyn svod_kernel::domain::repository::SettingsRepo as Port>::NAME,
+            requires: &[Storage::NAME],
+            provides: &[
+                <dyn SettingsRepo>::NAME,
+                SettingsSnapshot::NAME,
+                SettingsRuntime::NAME,
             ],
-            provides: &[],
-            features: &["settings"],
+            features: &[],
         }
     }
 
@@ -51,31 +72,54 @@ impl Plugin for SettingsPlugin {
         &self,
         platform: &mut svod_kernel::platform::Platform,
     ) -> anyhow::Result<()> {
-        let storage = platform.require::<Storage>();
-        // Переопределения из окружения — до первого чтения эффективных настроек.
-        init_env_overrides(handlers::env_overrides_from_env());
+        let storage = platform
+            .get::<Storage>()
+            .context("Хранилище платформы не подключено")?;
         let repo = pg::store(&storage);
-        platform.provide::<dyn svod_kernel::domain::repository::SettingsRepo>(repo.clone());
-        // Снимок настроек (БД ∪ окружение) кладём В РЕЕСТР, а не оставляем
-        // читателям добывать его самим: его спрашивают почта, интерфейс,
-        // уведомления и интеграции, и спрашивают ДО того, как админ что-нибудь
-        // сохранит. Без записи в реестр `settings_snapshot::current` отдавал
-        // значения по умолчанию, и вход через ЕЛК, приём MDM, шина и почта
-        // поднимались выключенными при полностью заданном окружении.
-        let eff = handlers::effective_from(repo.as_ref()).await?;
-        platform.provide::<svod_kernel::settings_snapshot::SettingsSnapshot>(std::sync::Arc::new(
-            svod_kernel::settings_snapshot::SettingsSnapshot::new(eff),
-        ));
+        let runtime =
+            Arc::new(SettingsRuntime::install(repo.clone(), EnvOverrides::default()).await?);
+        platform.provide(runtime.snapshot());
+        platform.provide(runtime);
+        platform.provide::<dyn SettingsRepo>(repo);
         Ok(())
-    }
-
-    fn openapi(&self) -> Option<utoipa::openapi::OpenApi> {
-        Some(<openapi::PluginApi as utoipa::OpenApi>::openapi())
     }
 
     /// Свои таблицы плагин привозит с собой.
     fn migrations(&self) -> &'static [svod_kernel::migrations::Migration] {
         schema_sql::MIGRATIONS
+    }
+
+    fn routes(&self) -> axum::Router<AppState> {
+        axum::Router::new()
+    }
+}
+
+const SETTINGS_DEP: &[PluginDep] = &[PluginDep {
+    id: "settings",
+    version: "0.4",
+}];
+
+/// HTTP-админка настроек и проверка отправки почты.
+pub struct SettingsAdminPlugin;
+
+#[async_trait::async_trait]
+impl Plugin for SettingsAdminPlugin {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest {
+            id: "settings-admin",
+            version: env!("CARGO_PKG_VERSION"),
+            kernel: "0.4",
+            name: "Администрирование настроек",
+            deps: SETTINGS_DEP,
+            default_enabled: true,
+            requires: &[SettingsRuntime::NAME],
+            provides: &[],
+            features: &["settings"],
+        }
+    }
+
+    fn openapi(&self) -> Option<utoipa::openapi::OpenApi> {
+        Some(<openapi::PluginApi as utoipa::OpenApi>::openapi())
     }
 
     fn routes(&self) -> axum::Router<AppState> {
@@ -89,73 +133,4 @@ impl Plugin for SettingsPlugin {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use svod_kernel::domain::repository::SettingsRepo;
-    use svod_kernel::settings_snapshot::SettingsSnapshot;
-
-    /// Снимок настроек ДОЛЖЕН оказаться в реестре служб уже на выдаче портов.
-    ///
-    /// Его читают почта, интерфейс, уведомления и интеграции — и читают на
-    /// старте, до того как админ что-нибудь сохранит. Пока снимка в реестре не
-    /// было, `settings_snapshot::current` молча отдавал значения по умолчанию:
-    /// вход через ЕЛК, приём MDM, шина и почта поднимались ВЫКЛЮЧЕННЫМИ при
-    /// полностью заданном окружении, и заметить это можно было только в бою.
-    #[tokio::test]
-    async fn provide_ports_registers_settings_snapshot() {
-        let mut platform = svod_kernel::platform::Platform::new();
-        platform.provide(std::sync::Arc::new(Storage::Memory { seed_demo: false }));
-        SettingsPlugin
-            .provide_ports(&mut platform)
-            .await
-            .expect("provide_ports");
-
-        assert!(
-            platform.get::<SettingsSnapshot>().is_some(),
-            "снимок настроек не положен в реестр — читатели получат значения по умолчанию"
-        );
-    }
-
-    /// И снимок несёт СОХРАНЁННЫЕ значения, а не пустые: иначе он есть, но врёт.
-    #[tokio::test]
-    async fn snapshot_carries_saved_settings() {
-        let mut platform = svod_kernel::platform::Platform::new();
-        platform.provide(std::sync::Arc::new(Storage::Memory { seed_demo: false }));
-        SettingsPlugin
-            .provide_ports(&mut platform)
-            .await
-            .expect("provide_ports");
-
-        // Сохраняем через тот же порт, которым пользуется админка, и собираем
-        // порты заново — так поднимается процесс после перезапуска.
-        platform
-            .get::<dyn SettingsRepo>()
-            .expect("порт настроек")
-            .put_settings(vec![(
-                "mdm_webhook_token".to_string(),
-                "токен-из-базы".to_string(),
-            )])
-            .await
-            .expect("put_settings");
-
-        let saved = platform
-            .get::<dyn SettingsRepo>()
-            .expect("порт настроек")
-            .get_settings()
-            .await
-            .expect("get_settings");
-        assert_eq!(
-            saved.get("mdm_webhook_token").map(String::as_str),
-            Some("токен-из-базы")
-        );
-
-        let snap =
-            handlers::effective_from(platform.get::<dyn SettingsRepo>().expect("порт").as_ref())
-                .await
-                .expect("эффективные настройки");
-        assert_eq!(
-            snap.mdm_webhook_token, "токен-из-базы",
-            "снимок собирается мимо сохранённых значений"
-        );
-    }
-}
+mod tests;

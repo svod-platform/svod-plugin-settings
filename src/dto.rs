@@ -1,6 +1,10 @@
 //! DTO настроек платформы (utoipa-схемы).
 use serde::{Deserialize, Serialize};
+use svod_kernel::domain::settings::Settings;
+use svod_kernel::error::ApiResult;
 use utoipa::ToSchema;
+
+use crate::runtime::{parse_security, validate_port};
 
 /// Настройки платформы для отображения админу. Пароль SMTP не отдаётся —
 /// только признак, что он задан.
@@ -70,8 +74,10 @@ pub struct SettingsUpdate {
     pub org_name: String,
     pub email_enabled: bool,
     pub smtp_host: String,
+    #[schema(minimum = 1, maximum = 65535)]
     pub smtp_port: u16,
     /// Режим шифрования SMTP: none | starttls | tls.
+    #[schema(pattern = "^(none|starttls|tls)$")]
     pub smtp_security: String,
     pub smtp_username: String,
     pub smtp_from: String,
@@ -133,4 +139,53 @@ pub struct SettingsUpdate {
     /// Пустой/отсутствующий — оставить прежний.
     #[serde(default)]
     pub webui_token: Option<String>,
+}
+
+impl SettingsUpdate {
+    pub(crate) fn into_settings(self, saved: Settings) -> ApiResult<Settings> {
+        validate_port(self.smtp_port)?;
+        // Пустой/отсутствующий секрет оставляет прежнее значение в БД.
+        let keep = |input: Option<String>, stored: String| {
+            input.filter(|value| !value.is_empty()).unwrap_or(stored)
+        };
+        let mut notify_email_exclude: Vec<String> = self
+            .notify_email_exclude
+            .into_iter()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty() && !value.contains(','))
+            .collect();
+        notify_email_exclude.dedup();
+
+        Ok(Settings {
+            org_name: self.org_name,
+            email_enabled: self.email_enabled,
+            smtp_host: self.smtp_host,
+            smtp_port: self.smtp_port,
+            smtp_security: parse_security(&self.smtp_security)?,
+            smtp_username: self.smtp_username,
+            smtp_from: self.smtp_from,
+            smtp_password: keep(self.smtp_password, saved.smtp_password),
+            oidc_issuer: self.oidc_issuer,
+            oidc_client_id: self.oidc_client_id,
+            oidc_client_secret: keep(self.oidc_client_secret, saved.oidc_client_secret),
+            oidc_redirect_uri: self.oidc_redirect_uri,
+            oidc_post_login_url: self.oidc_post_login_url,
+            mdm_webhook_token: keep(self.mdm_webhook_token, saved.mdm_webhook_token),
+            mdm_basic_user: self.mdm_basic_user,
+            mdm_basic_password: keep(self.mdm_basic_password, saved.mdm_basic_password),
+            esb_base_url: self.esb_base_url,
+            esb_username: self.esb_username,
+            esb_password: keep(self.esb_password, saved.esb_password),
+            esb_source_system_name: self.esb_source_system_name,
+            instructions_url: self.instructions_url.trim().into(),
+            support_email: self.support_email.trim().into(),
+            support_phone: self.support_phone.trim().into(),
+            support_ext: self.support_ext.trim().into(),
+            webui_url: self.webui_url.trim().into(),
+            webui_model: self.webui_model.trim().into(),
+            webui_token: keep(self.webui_token, saved.webui_token),
+            webui_system_prompt: self.webui_system_prompt,
+            notify_email_exclude,
+        })
+    }
 }
