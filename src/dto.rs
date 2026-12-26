@@ -22,12 +22,12 @@ pub struct SettingsResponse {
     /// Пароль SMTP уже сохранён (значение наружу не отдаётся).
     pub smtp_password_set: bool,
 
-    // ── ЕЛК (OIDC) ──────────────────────────────────────────────
+    // ── OIDC ──────────────────────────────────────────────
     pub oidc_issuer: String,
     pub oidc_client_id: String,
     pub oidc_redirect_uri: String,
     pub oidc_post_login_url: String,
-    /// Client secret ЕЛК сохранён (значение наружу не отдаётся).
+    /// Client secret OIDC сохранён (значение наружу не отдаётся).
     pub oidc_client_secret_set: bool,
 
     // ── Приёмник MDM ────────────────────────────────────────────
@@ -84,7 +84,7 @@ pub struct SettingsUpdate {
     #[serde(default)]
     pub smtp_password: Option<String>,
 
-    // ── ЕЛК (OIDC) ──────────────────────────────────────────────
+    // ── OIDC ──────────────────────────────────────────────
     #[serde(default)]
     pub oidc_issuer: String,
     #[serde(default)]
