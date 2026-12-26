@@ -1,13 +1,10 @@
-//! Плагин «Настройки платформы».
+//! Platform Settings plugin.
 //!
-//! Хранит настройки в БД (порт `SettingsRepo` — в ядре, он нужен любому
-//! проекту), перекрывает их значениями из окружения, отдаёт админке и проверяет
-//! отправку почты.
+//! Stores settings in the DB (the `SettingsRepo` port is in the core because every project needs
+//! it), overrides them with environment values, serves them to the admin UI, and checks email
+//! delivery.
 //!
-//! **Чего здесь больше нет.** Раньше этот код собирал конфигурацию ЕЛК, MDM и
-//! шины — то есть оболочка знала поля чужих плагинов, и добавление плагина с
-//! настройками требовало правки общего кода. Теперь настройки просто
-//! раздаются: каждый плагин достаёт своё сам (`Plugin::configure`).
+//! Modules select their fields from the shared snapshot through `Plugin::configure`.
 pub mod dto;
 pub mod handlers;
 pub mod openapi;
@@ -34,13 +31,13 @@ pub use handlers::effective_settings;
 pub use runtime::SettingsRuntime;
 pub use sources::{SettingsEnvPlugin, SettingsSource};
 
-/// Плагин настроек.
+/// Settings plugin.
 pub struct SettingsPlugin {
     _private: (),
 }
 
 impl SettingsPlugin {
-    /// Хранилище, проверка, схемы и обновление настроек без HTTP и env.
+    /// Settings storage, validation, schemas, and updates without HTTP or env.
     pub const fn core() -> Self {
         Self { _private: () }
     }
@@ -53,7 +50,7 @@ impl Plugin for SettingsPlugin {
             id: "settings",
             version: env!("CARGO_PKG_VERSION"),
             kernel: "0.4",
-            name: "Настройки платформы",
+            name: "Platform settings",
             deps: &[],
             default_enabled: true,
             requires: &[Storage::NAME],
@@ -66,15 +63,15 @@ impl Plugin for SettingsPlugin {
         }
     }
 
-    /// Своя таблица настроек — своя реализация порта, плюс снимок эффективных
-    /// настроек для всех остальных.
+    /// Its own settings table means its own port implementation, plus a snapshot of effective
+    /// settings for all other components.
     async fn provide_ports(
         &self,
         platform: &mut svod_kernel::platform::Platform,
     ) -> anyhow::Result<()> {
         let storage = platform
             .get::<Storage>()
-            .context("Хранилище платформы не подключено")?;
+            .context("Platform storage is not connected")?;
         let repo = pg::store(&storage);
         let runtime =
             Arc::new(SettingsRuntime::install(repo.clone(), EnvOverrides::default()).await?);
@@ -84,7 +81,7 @@ impl Plugin for SettingsPlugin {
         Ok(())
     }
 
-    /// Свои таблицы плагин привозит с собой.
+    /// The plugin brings its own tables.
     fn migrations(&self) -> &'static [svod_kernel::migrations::Migration] {
         schema_sql::MIGRATIONS
     }
@@ -99,7 +96,7 @@ const SETTINGS_DEP: &[PluginDep] = &[PluginDep {
     version: "0.4",
 }];
 
-/// HTTP-админка настроек и проверка отправки почты.
+/// HTTP admin UI for settings and email delivery checks.
 pub struct SettingsAdminPlugin;
 
 #[async_trait::async_trait]
@@ -109,7 +106,7 @@ impl Plugin for SettingsAdminPlugin {
             id: "settings-admin",
             version: env!("CARGO_PKG_VERSION"),
             kernel: "0.4",
-            name: "Администрирование настроек",
+            name: "Settings administration",
             deps: SETTINGS_DEP,
             default_enabled: true,
             requires: &[SettingsRuntime::NAME],

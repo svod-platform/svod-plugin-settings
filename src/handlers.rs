@@ -1,7 +1,7 @@
-//! Системные настройки платформы (админ-панель). Только для роли admin.
+//! Platform system settings (admin panel). Admin role only.
 //!
-//! Источник истины: БД (`app_settings`) + переопределения из env (env побеждает).
-//! env-поля показываются read-only; правка остальных — в UI.
+//! Source of truth: DB (`app_settings`) plus env overrides (env takes precedence). Env fields are
+//! read-only; edit the others in the UI.
 use axum::{Json, extract::State};
 
 use crate::dto::{SettingsResponse, SettingsUpdate};
@@ -47,12 +47,12 @@ pub(crate) fn read_environment(
     }
 }
 
-/// Эффективные настройки из БД и подключённого источника.
+/// Effective settings from the DB and the connected source.
 pub async fn effective_settings(state: &AppState) -> ApiResult<Settings> {
     SettingsRuntime::resolve(state)?.current().await
 }
 
-/// Гейт админ-раздела: гость → 401, иная роль → 403.
+/// Admin section gate: guest → 401, other role → 403.
 fn require_admin(user: &AuthUser) -> ApiResult<()> {
     if user.is_guest() {
         return Err(AppError::Unauthorized);
@@ -69,7 +69,7 @@ pub(crate) fn to_response(s: &Settings, env_managed: Vec<String>) -> SettingsRes
         email_enabled: s.email_enabled,
         smtp_host: s.smtp_host.clone(),
         smtp_port: s.smtp_port,
-        smtp_security: s.smtp_security.as_str().to_string(),
+        smtp_security: s.smtp_security.into(),
         smtp_username: s.smtp_username.clone(),
         smtp_from: s.smtp_from.clone(),
         smtp_password_set: !s.smtp_password.is_empty(),
@@ -101,7 +101,7 @@ pub(crate) fn to_response(s: &Settings, env_managed: Vec<String>) -> SettingsRes
 
 #[utoipa::path(
     get, path = "/api/v1/settings", tag = "settings",
-    description = "Системные настройки (org/SMTP); env-поля помечены как read-only (admin).",
+    description = "System settings (org/SMTP); env fields are marked read-only (admin).",
     responses((status = 200, body = SettingsResponse), (status = 401), (status = 403))
 )]
 pub async fn get_settings(
@@ -114,11 +114,11 @@ pub async fn get_settings(
 
 #[utoipa::path(
     put, path = "/api/v1/settings", tag = "settings",
-    description = "Сохранить системные настройки; env-поля перекрываются окружением (admin).",
+    description = "Save system settings; environment overrides env fields (admin).",
     request_body = SettingsUpdate,
     responses(
         (status = 200, body = SettingsResponse),
-        (status = 400, description = "Некорректные настройки", body = svod_kernel::error::ErrorBody),
+        (status = 400, description = "Invalid settings", body = svod_kernel::error::ErrorBody),
         (status = 401),
         (status = 403)
     )
@@ -132,48 +132,55 @@ pub async fn put_settings(
     Ok(Json(SettingsRuntime::update(&state, req).await?))
 }
 
+#[derive(serde::Serialize, utoipa::ToSchema)]
+pub struct TestEmailResponse {
+    sent: bool,
+    to: String,
+}
+
 #[utoipa::path(
     post, path = "/api/v1/settings/test-email", tag = "settings",
-    description = "Отправить тестовое письмо текущему админу (проверка SMTP).",
+    description = "Send a test email to the current admin (SMTP check).",
     responses(
-        (status = 200, description = "Письмо отправлено"),
-        (status = 400, description = "Email не настроен / адрес не найден", body = svod_kernel::error::ErrorBody),
+        (status = 200, description = "Email sent", body = TestEmailResponse),
+        (status = 400, description = "Email not configured / address not found", body = svod_kernel::error::ErrorBody),
         (status = 401), (status = 403),
-        (status = 502, description = "Ошибка отправки SMTP", body = svod_kernel::error::ErrorBody)
+        (status = 502, description = "SMTP send error", body = svod_kernel::error::ErrorBody)
     )
 )]
 pub async fn test_email(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
-) -> ApiResult<Json<serde_json::Value>> {
+) -> ApiResult<Json<TestEmailResponse>> {
     require_admin(&user)?;
     let s = effective_settings(&state).await?;
-    if !s.email_configured() {
+    if !state
+        .get::<dyn svod_kernel::mailer::Mailer>()
+        .is_some_and(|port| port.configured(&s))
+    {
         return Err(AppError::BadRequest(
-            "Email-канал не настроен: включите его и заполните хост и адрес отправителя".into(),
+            "Email channel is not connected or configured".into(),
         ));
     }
-    // Адрес берём из справочника людей платформы: раздел настроек не должен
-    // знать, откуда берутся учётки.
+    // Look up the address in the platform's people directory: the settings section should not need
+    // to know where accounts come from.
     let to = svod_kernel::directory::email_of(&state, &user.sub)
         .await
-        .ok_or_else(|| AppError::BadRequest("Для вашей учётки не задан email".into()))?;
+        .ok_or_else(|| AppError::BadRequest("No email is set for your account".into()))?;
     let letter = svod_kernel::mailer::Letter {
         product: s.org_name.clone(),
-        title: "Тестовое письмо".into(),
-        lead: "Если вы видите это письмо, почта настроена правильно: уведомления будут \
-               приходить на адреса пользователей."
-            .into(),
+        title: "Test email".into(),
+        lead: "Email is configured. Notifications will be sent to users’ email addresses.".into(),
         action: None,
-        footnote: "Письмо отправлено кнопкой «Отправить тестовое письмо» в настройках.".into(),
+        footnote: "Email sent using the \"Send test email\" button in settings.".into(),
     };
-    // В карточке установка уже названа строкой над заголовком, а в списке
-    // писем без неё непонятно, откуда тестовое.
-    let subject = format!("{} — тестовое письмо", s.org_name);
+    // On the detail page, the installation is already named in the line above the heading; in the
+    // email list, without it, it's unclear where the test email came from.
+    let subject = format!("{} — test email", s.org_name);
     svod_kernel::mailer::send_letter_as(&state, &s, &to, &subject, &letter)
         .await
         .map_err(|e| AppError::BadGateway(format!("SMTP: {e}")))?;
-    Ok(Json(serde_json::json!({ "sent": true, "to": to })))
+    Ok(Json(TestEmailResponse { sent: true, to }))
 }
 
 #[cfg(test)]
@@ -189,34 +196,33 @@ mod tests {
         )
     }
 
-    /// Главное правило раздела: окружение ПЕРЕКРЫВАЕТ базу, а не наоборот.
-    /// В проде им закрепляют то, что нельзя менять из админки.
+    /// The section's main rule: the environment OVERRIDES the database, not the other way around.
+    /// In production, use it to lock down values that cannot be changed in the admin UI.
     #[test]
     fn environment_overrides_database() {
-        let mut s = from_db(&[("org_name", "Из базы"), ("smtp_host", "db.example")]);
-        assert_eq!(s.org_name, "Из базы");
+        let mut s = from_db(&[("org_name", "From database"), ("smtp_host", "db.example")]);
+        assert_eq!(s.org_name, "From database");
 
         EnvOverrides {
-            org_name: Some("Из окружения".into()),
+            org_name: Some("From environment".into()),
             ..Default::default()
         }
         .apply(&mut s);
 
-        assert_eq!(s.org_name, "Из окружения", "env побеждает");
+        assert_eq!(s.org_name, "From environment", "env takes precedence");
         assert_eq!(
             s.smtp_host, "db.example",
-            "не заданное в env остаётся из базы"
+            "not set in env stays from database"
         );
     }
 
-    /// Перекрытые поля показываются в админке только для чтения — иначе
-    /// администратор правит значение, сохраняет и не понимает, почему не
-    /// изменилось.
+    /// Overridden fields are read-only in the admin UI; otherwise, an admin edits and saves a value
+    /// without understanding why it did not change.
     #[test]
     fn locked_keys_list_what_environment_holds() {
         let ov = EnvOverrides {
             org_name: Some("X".into()),
-            oidc_issuer: Some("https://elk".into()),
+            oidc_issuer: Some("https://id.example".into()),
             ..Default::default()
         };
         let locked = ov.locked_keys();
@@ -224,7 +230,7 @@ mod tests {
         assert!(locked.contains(&"oidcIssuer".to_string()), "{locked:?}");
         assert!(
             !locked.contains(&"smtpHost".to_string()),
-            "не заданное в env остаётся редактируемым"
+            "not set in env stays editable"
         );
     }
 }

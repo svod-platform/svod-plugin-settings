@@ -79,7 +79,7 @@ impl Plugin for Consumer {
     fn manifest(&self) -> PluginManifest {
         PluginManifest {
             id: "consumer",
-            name: "Потребитель настроек",
+            name: "Settings consumer",
             version: "0.1.0",
             kernel: "0.4",
             deps: &[],
@@ -117,21 +117,21 @@ async fn overrides_are_scoped_and_reload_reconfigures_after_validation() -> anyh
     platform_with_source.provide(registry.clone());
     let repo = platform_with_source
         .get::<dyn SettingsRepo>()
-        .context("порт настроек")?;
+        .context("Settings port")?;
     repo.put_settings(vec![
-        ("org_name".into(), "В базе".into()),
-        ("smtp_password".into(), "пароль базы".into()),
+        ("org_name".into(), "In database".into()),
+        ("smtp_password".into(), "Database password".into()),
     ])
     .await?;
     let source = Arc::new(MutableSource::default());
     source.set(EnvOverrides {
-        org_name: Some("Из источника".into()),
-        smtp_password: Some("пароль источника".into()),
+        org_name: Some("From source".into()),
+        smtp_password: Some("Source password".into()),
         ..EnvOverrides::default()
     });
     platform_with_source
         .get::<SettingsRuntime>()
-        .context("служба настроек")?
+        .context("Settings service")?
         .install_source(source.as_ref())
         .await?;
     platform_with_source.provide::<dyn SettingsSource>(source.clone());
@@ -139,40 +139,40 @@ async fn overrides_are_scoped_and_reload_reconfigures_after_validation() -> anyh
     let mut isolated = platform();
     SettingsPlugin::core().provide_ports(&mut isolated).await?;
     let isolated = Arc::new(isolated);
-    assert_ne!(
-        effective_settings(&isolated).await?.org_name,
-        "Из источника"
-    );
+    assert_ne!(effective_settings(&isolated).await?.org_name, "From source");
     assert_eq!(
         svod_kernel::settings_snapshot::current(&state).org_name,
-        "Из источника"
+        "From source"
     );
 
     let response =
-        SettingsRuntime::update(&state, read_update("Из формы", 2525, "starttls")?).await?;
-    assert_eq!(response.org_name, "Из источника");
+        SettingsRuntime::update(&state, read_update("From form", 2525, "starttls")?).await?;
+    assert_eq!(response.org_name, "From source");
     assert_eq!(response.smtp_port, 2525);
     assert_eq!(response.env_managed, ["orgName", "smtpPassword"]);
     let saved = repo.get_settings().await?;
-    assert_eq!(saved.get("org_name").map(String::as_str), Some("В базе"));
+    assert_eq!(
+        saved.get("org_name").map(String::as_str),
+        Some("In database")
+    );
     assert_eq!(
         saved.get("smtp_password").map(String::as_str),
-        Some("пароль базы")
+        Some("Database password")
     );
 
     assert!(
-        SettingsRuntime::update(&state, read_update("Не сохранится", 0, "none")?)
+        SettingsRuntime::update(&state, read_update("Won't be saved", 0, "none")?)
             .await
             .is_err()
     );
     assert!(
-        SettingsRuntime::update(&state, read_update("Не сохранится", 25, "start-tls")?)
+        SettingsRuntime::update(&state, read_update("Won't be saved", 25, "start-tls")?)
             .await
             .is_err()
     );
     assert_eq!(repo.get_settings().await?, saved);
 
-    repo.put_settings(vec![("org_name".into(), "После загрузки".into())])
+    repo.put_settings(vec![("org_name".into(), "After loading".into())])
         .await?;
     source.set(EnvOverrides {
         smtp_port: Some(0),
@@ -181,12 +181,12 @@ async fn overrides_are_scoped_and_reload_reconfigures_after_validation() -> anyh
     assert!(SettingsRuntime::reload(&state).await.is_err());
     assert_eq!(
         svod_kernel::settings_snapshot::current(&state).org_name,
-        "Из источника"
+        "From source"
     );
     source.set(EnvOverrides::default());
     let effective = SettingsRuntime::reload(&state).await?;
-    assert_eq!(effective.org_name, "После загрузки");
-    assert_eq!(effective.smtp_password, "пароль базы");
+    assert_eq!(effective.org_name, "After loading");
+    assert_eq!(effective.smtp_password, "Database password");
     assert_eq!(effective.smtp_port, 2525);
     assert_eq!(
         calls
@@ -194,8 +194,8 @@ async fn overrides_are_scoped_and_reload_reconfigures_after_validation() -> anyh
             .unwrap_or_else(PoisonError::into_inner)
             .as_slice(),
         [
-            ("Из источника".to_owned(), "Из источника".to_owned()),
-            ("После загрузки".to_owned(), "После загрузки".to_owned()),
+            ("From source".to_owned(), "From source".to_owned()),
+            ("After loading".to_owned(), "After loading".to_owned()),
         ],
     );
     Ok(())
@@ -208,9 +208,9 @@ async fn reload_rejects_malformed_persisted_settings_without_resetting_snapshot(
     SettingsPlugin::core().provide_ports(&mut platform).await?;
     let repo = platform
         .get::<dyn SettingsRepo>()
-        .context("порт настроек")?;
+        .context("Settings port")?;
     let state = Arc::new(platform);
-    SettingsRuntime::update(&state, read_update("Сохранено", 2525, "none")?).await?;
+    SettingsRuntime::update(&state, read_update("Saved", 2525, "none")?).await?;
     repo.put_settings(vec![("smtp_port".into(), "27b".into())])
         .await?;
     assert!(SettingsRuntime::reload(&state).await.is_err());

@@ -1,25 +1,22 @@
 # svod-plugin-settings
 
-Реализация за портом платформы. Совместимость с ядром объявлена в паспорте
-(`PluginManifest`) и проверяется на старте, а не в проде.
+Implementation behind the platform port. Compatibility with the core is declared in the manifest
+(`PluginManifest`) and checked at startup, not in production.
 
-Часть платформы **«Свод»**, на которой собираются продукты НИУ ВШЭ: реестр
-ИИ-сервисов (`airegistry`) и Репозиторий исследовательских данных (`hserepo`).
+The crate uses the sibling `../svod-kernel` version `0.4`.
 
-Крейт использует соседний `../svod-kernel` версии `0.4`.
+`SettingsPlugin::core()` wires up `SettingsRepo`, migrations, and a snapshot from the database
+without an HTTP admin interface or reading environment variables. `SettingsRuntime::schema()`
+returns the write and response schemas. `SettingsRuntime::update(&state, update)`
+validates and saves settings, updates the snapshot, and passes the new values
+to enabled plugins.
 
-`SettingsPlugin::core()` подключает `SettingsRepo`, миграции и снимок из БД
-без HTTP-админки и чтения переменных окружения. `SettingsRuntime::schema()`
-возвращает схемы записи и ответа. `SettingsRuntime::update(&state, update)`
-проверяет и сохраняет настройки, обновляет снимок и передаёт новые значения
-включённым плагинам.
+To connect environment variables, register `SettingsEnvPlugin`
+after `SettingsPlugin::core()`. Specified fields override the database but are not
+written in place of saved values. `SettingsRuntime::reload(&state)`
+rereads the database and the connected source. If an error occurs, the active snapshot
+is preserved.
 
-Чтобы подключить переменные окружения, зарегистрируйте `SettingsEnvPlugin`
-после `SettingsPlugin::core()`. Заданные поля перекрывают БД, но не
-записываются вместо сохранённых значений. `SettingsRuntime::reload(&state)`
-повторно читает БД и подключённый источник. При ошибке действующий снимок
-сохраняется.
-
-Зарегистрируйте `SettingsAdminPlugin` после ядра, если нужны `GET` и `PUT`
-`/api/v1/settings`, `POST /api/v1/settings/test-email` и их описание в OpenAPI.
-HTTP-админка не требует `SettingsEnvPlugin`.
+Register `SettingsAdminPlugin` after the core if you need `GET` and `PUT`
+`/api/v1/settings`, `POST /api/v1/settings/test-email`, and their OpenAPI description.
+The HTTP admin interface does not require `SettingsEnvPlugin`.

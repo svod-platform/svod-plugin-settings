@@ -1,27 +1,30 @@
 [package]
 name = "svod-plugin-settings"
 version = "0.4.0"
-# Версионируется независимо от продукта: совместимость с ядром и другими
-# плагинами объявлена в паспорте (`PluginManifest`) и проверяется на старте.
+# Versioned independently of the product: compatibility with the core and other plugins is declared
+# in the manifest (`PluginManifest`) and checked at startup.
 edition = "2024"
+description = "Persistent configuration and runtime settings for SVOD."
+license = "Apache-2.0"
+repository = "https://github.com/svod-platform/svod-plugin-settings"
 
-# Настройки платформы: хранение в БД, перекрытие из окружения, админка и
-# проверка почты. Порт хранения (`SettingsRepo`) — в ядре: он нужен любому
-# проекту; здесь — работа с ними и HTTP-поверхность.
+# Platform settings: DB storage, environment overrides, admin UI, and email checks. The storage port
+# (`SettingsRepo`) is in the core because every project needs it; this plugin handles the settings
+# and HTTP surface.
 [dependencies]
 svod-kernel = { version = "0.4", path = "../svod-kernel" }
-axum = "0.8"
+axum = "0.8.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 utoipa = { version = "6", features = ["axum_extras", "uuid"] }
 async-trait = "0.1"
 anyhow = "1"
-# Своя таблица настроек (`app_settings`) — плагин привозит её сам.
+# The plugin provides its own settings table (`app_settings`).
 diesel = { version = "2.4.1", default-features = false, features = [
 	"postgres_backend",
 ] }
 diesel-async = { version = "0.10", features = ["postgres", "deadpool"] }
-# Среда для тестов плагина. Обычной зависимостью, а не dev: крейт подключён к
-# продукту путём и не входит в его workspace, а у не-участника workspace
-# dev-зависимости не работают вовсе (`cargo test -p` отказывается собирать).
-tokio = { version = "1", features = ["rt", "macros"] }
+# Test environment for the plugin. A regular dependency, not a dev dependency: this crate is added
+# to the product by path and is not part of its workspace, and dev dependencies do not work at all
+# for a non-workspace member (`cargo test -p` refuses to build).
+tokio = { version = "1.55.0", features = ["rt", "macros"] }

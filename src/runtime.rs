@@ -13,7 +13,7 @@ use crate::dto::{SettingsResponse, SettingsUpdate};
 use crate::handlers::to_response;
 use crate::sources::SettingsSource;
 
-/// Чтение, запись и публикация настроек в пределах одного реестра служб.
+/// Read, write, and publish configuration within a single service registry.
 pub struct SettingsRuntime {
     repo: Arc<dyn SettingsRepo>,
     snapshot: Arc<SettingsSnapshot>,
@@ -23,7 +23,7 @@ pub struct SettingsRuntime {
 svod_kernel::port!(SettingsRuntime, "SettingsRuntime");
 
 impl SettingsRuntime {
-    /// Схемы записи и ответа доступны и без HTTP-админки.
+    /// Record and response schemas are available without the HTTP admin interface.
     pub fn schema() -> utoipa::openapi::Components {
         utoipa::openapi::ComponentsBuilder::new()
             .schema_from::<SettingsUpdate>()
@@ -50,7 +50,7 @@ impl SettingsRuntime {
     pub(crate) fn resolve(state: &AppState) -> ApiResult<Arc<Self>> {
         state
             .get::<Self>()
-            .ok_or_else(|| AppError::NotConfigured("Служба настроек не подключена".into()))
+            .ok_or_else(|| AppError::NotConfigured("Settings service is not connected".into()))
     }
 
     pub(crate) async fn current(&self) -> ApiResult<Settings> {
@@ -65,8 +65,8 @@ impl SettingsRuntime {
         Ok(to_response(&effective, active.locked_keys()))
     }
 
-    /// Сохранить настройки, обновить снимок и передать его включённым плагинам.
-    /// Вызывающая сторона проверяет право на запись.
+    /// Save the configuration, update the snapshot, and deliver it to enabled plugins. The caller
+    /// checks write access.
     pub async fn update(state: &AppState, req: SettingsUpdate) -> ApiResult<SettingsResponse> {
         let runtime = Self::resolve(state)?;
         let active = runtime.active.lock().await;
@@ -98,8 +98,8 @@ impl SettingsRuntime {
         Ok(())
     }
 
-    /// Заново прочитать хранилище и выбранный источник. При ошибке действующий
-    /// снимок и настройки потребителей не меняются.
+    /// Reload the store and selected source. On error, leave the active snapshot and consumer
+    /// configuration unchanged.
     pub async fn reload(state: &AppState) -> ApiResult<Settings> {
         let runtime = Self::resolve(state)?;
         let mut active = runtime.active.lock().await;
@@ -136,7 +136,7 @@ fn effective_from_map(
             .is_some_and(|v| v != "true" && v != "false")
     {
         return Err(AppError::BadRequest(
-            "emailEnabled: ожидается true или false".into(),
+            "emailEnabled: expected true or false".into(),
         ));
     }
     if overrides.smtp_port.is_none()
@@ -158,7 +158,7 @@ fn effective_from_map(
 }
 
 pub(crate) fn invalid_port() -> AppError {
-    AppError::BadRequest("smtpPort: ожидается целое число от 1 до 65535".into())
+    AppError::BadRequest("smtpPort: expected an integer from 1 to 65535".into())
 }
 
 pub(crate) fn validate_port(port: u16) -> ApiResult<()> {
@@ -174,7 +174,7 @@ pub(crate) fn parse_security(value: &str) -> ApiResult<SmtpSecurity> {
         "starttls" => Ok(SmtpSecurity::StartTls),
         "tls" => Ok(SmtpSecurity::Tls),
         _ => Err(AppError::BadRequest(
-            "smtpSecurity: ожидается none, starttls или tls".into(),
+            "smtpSecurity: expected none, starttls, or tls".into(),
         )),
     }
 }
