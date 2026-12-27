@@ -10,10 +10,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   check:
     name: Crate checks
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: svod-plugin-settings
@@ -25,13 +28,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: svod-platform/svod-kernel
-          token: ${{ secrets.SVOD_READ_TOKEN || github.token }}
+
           path: svod-kernel
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: svod-platform/svod-tracing
-          token: ${{ secrets.SVOD_READ_TOKEN || github.token }}
+
           path: svod-tracing
           persist-credentials: false
       - name: Install libpq

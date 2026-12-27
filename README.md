@@ -20,3 +20,9 @@ is preserved.
 Register `SettingsAdminPlugin` after the core if you need `GET` and `PUT`
 `/api/v1/settings`, `POST /api/v1/settings/test-email`, and their OpenAPI description.
 The HTTP admin interface does not require `SettingsEnvPlugin`.
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.
+
+Applications built on SVOD may optionally include the attribution **Powered by SVOD**.
