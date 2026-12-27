@@ -1,8 +1,8 @@
-//! Хранение настроек: своя таблица, свои запросы.
+//! Settings storage: its own table and queries.
 //!
-//! Порт `SettingsRepo` объявлен в ядре (настройки нужны любому проекту), а вот
-//! ГДЕ они лежат — знание этого плагина. Раньше обе реализации жили в общем
-//! репозитории продукта вместе с двенадцатью чужими портами.
+//! The `SettingsRepo` port is declared in the core (every project needs settings), but WHERE they
+//! are stored is this plugin's concern. Previously, both implementations lived in the shared
+//! product repository alongside twelve unrelated ports.
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
@@ -21,7 +21,7 @@ diesel::table! {
     }
 }
 
-/// Строка настройки.
+/// Configuration entry.
 #[derive(Queryable, Selectable, Insertable)]
 #[diesel(table_name = app_settings, check_for_backend(diesel::pg::Pg))]
 struct SettingRow {
@@ -29,7 +29,7 @@ struct SettingRow {
     value: String,
 }
 
-/// Настройки в Postgres.
+/// Postgres configuration.
 pub struct PgSettings {
     pool: PgPool,
 }
@@ -67,7 +67,7 @@ impl SettingsRepo for PgSettings {
     }
 }
 
-/// Настройки в памяти (демо и тесты).
+/// In-memory configuration (for demos and tests).
 #[derive(Default)]
 pub struct MemSettings {
     settings: RwLock<HashMap<String, String>>,
@@ -88,7 +88,7 @@ impl SettingsRepo for MemSettings {
     }
 }
 
-/// Реализация порта под выбранное хранилище.
+/// Port implementation for the selected storage backend.
 pub fn store(storage: &Storage) -> Arc<dyn SettingsRepo> {
     match storage {
         Storage::Postgres(pool) => Arc::new(PgSettings { pool: pool.clone() }),

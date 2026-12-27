@@ -1,16 +1,15 @@
-//! Таблицы плагина: он привозит их с собой.
+//! Plugin tables: the plugin brings them along.
 //!
-//! Раньше DDL лежал в общем каталоге миграций продукта — плагин был
-//! несамодостаточен, и новый проект на платформе вынужден был копировать чужие
-//! миграции целиком, вместе с таблицами, которые ему не нужны.
+//! Previously, the DDL lived in the product's shared migrations directory, making the plugin
+//! non-self-contained. A new platform project had to copy all the unrelated migrations, including
+//! tables it did not need.
 //!
-//! **Существующие установки не трогаются.** Первая миграция помечена
-//! отметкой-признаком: если таблица уже есть (её создали общие миграции), она
-//! отмечается как применённая и НЕ выполняется. В новом проекте, где таблиц
-//! нет, плагин создаёт их сам — ради этого перенос и делается.
+//! **Existing installations are untouched.** The first migration uses a marker: if the table
+//! already exists (created by shared migrations), it is marked as applied and NOT run. In a new
+//! project with no tables, the plugin creates them itself—that is the reason for this move.
 use svod_kernel::migrations::Migration;
 
-/// Настройки платформы.
+/// Platform configuration.
 pub const MIGRATIONS: &[Migration] = &[Migration::baseline(
     "2026-07-26-000000_settings_tables",
     "app_settings",

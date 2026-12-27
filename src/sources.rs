@@ -12,15 +12,15 @@ use svod_kernel::plugin::{Plugin, PluginManifest};
 use crate::handlers::read_environment;
 use crate::runtime::{SettingsRuntime, invalid_port, parse_security, validate_port};
 
-/// Дополнительный типизированный источник поверх БД. Настройки из источника
-/// доступны только для чтения и заново загружаются явным вызовом `reload`.
+/// An additional typed source layered over the database. Configuration from this source is
+/// read-only and reloaded only by an explicit `reload` call.
 pub trait SettingsSource: Send + Sync + 'static {
     fn overrides(&self) -> ApiResult<EnvOverrides>;
 }
 
 svod_kernel::port!(dyn SettingsSource, "SettingsSource");
 
-/// Переменные окружения для настроек платформы. Регистрируется после ядра.
+/// Environment variables for platform configuration. Registered after the core.
 pub struct SettingsEnvPlugin;
 
 impl SettingsSource for SettingsEnvPlugin {
@@ -34,7 +34,7 @@ fn read_var(name: &str) -> ApiResult<Option<String>> {
         Ok(value) => Ok(Some(value)),
         Err(VarError::NotPresent) => Ok(None),
         Err(VarError::NotUnicode(_)) => Err(AppError::BadRequest(format!(
-            "{name}: ожидается строка UTF-8"
+            "{name}: expected a UTF-8 string"
         ))),
     }
 }
@@ -49,7 +49,7 @@ fn read_checked_environment(
             "0" | "false" | "no" | "off" => Some(false),
             _ => {
                 return Err(AppError::BadRequest(
-                    "EMAIL_ENABLED: ожидается логическое значение".into(),
+                    "EMAIL_ENABLED: expected a boolean".into(),
                 ));
             }
         },
@@ -80,7 +80,7 @@ impl Plugin for SettingsEnvPlugin {
             id: "settings-env",
             version: env!("CARGO_PKG_VERSION"),
             kernel: "0.4",
-            name: "Настройки из окружения",
+            name: "Settings from environment",
             deps: crate::SETTINGS_DEP,
             default_enabled: true,
             requires: &[SettingsRuntime::NAME],
@@ -92,10 +92,10 @@ impl Plugin for SettingsEnvPlugin {
     async fn provide_ports(&self, platform: &mut Platform) -> anyhow::Result<()> {
         let runtime = platform
             .get::<SettingsRuntime>()
-            .context("SettingsEnvPlugin нужно регистрировать после SettingsPlugin::core()")?;
+            .context("SettingsEnvPlugin must be registered after SettingsPlugin::core()")?;
         ensure!(
             platform.get::<dyn SettingsSource>().is_none(),
-            "Источник настроек уже подключён"
+            "Settings source is already connected"
         );
         let source = Arc::new(Self);
         runtime.install_source(source.as_ref()).await?;

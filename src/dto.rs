@@ -1,13 +1,31 @@
-//! DTO настроек платформы (utoipa-схемы).
+//! Platform settings DTOs (utoipa schemas).
 use serde::{Deserialize, Serialize};
-use svod_kernel::domain::settings::Settings;
+use svod_kernel::domain::settings::{Settings, SmtpSecurity};
 use svod_kernel::error::ApiResult;
 use utoipa::ToSchema;
 
 use crate::runtime::{parse_security, validate_port};
 
-/// Настройки платформы для отображения админу. Пароль SMTP не отдаётся —
-/// только признак, что он задан.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SmtpSecurityMode {
+    None,
+    StartTls,
+    Tls,
+}
+
+impl From<SmtpSecurity> for SmtpSecurityMode {
+    fn from(value: SmtpSecurity) -> Self {
+        match value {
+            SmtpSecurity::None => Self::None,
+            SmtpSecurity::StartTls => Self::StartTls,
+            SmtpSecurity::Tls => Self::Tls,
+        }
+    }
+}
+
+/// Platform settings for display to admins. The SMTP password is not returned; only whether one is
+/// set.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsResponse {
@@ -15,11 +33,11 @@ pub struct SettingsResponse {
     pub email_enabled: bool,
     pub smtp_host: String,
     pub smtp_port: u16,
-    /// Режим шифрования SMTP: none | starttls | tls.
-    pub smtp_security: String,
+    /// SMTP encryption mode: none | starttls | tls.
+    pub smtp_security: SmtpSecurityMode,
     pub smtp_username: String,
     pub smtp_from: String,
-    /// Пароль SMTP уже сохранён (значение наружу не отдаётся).
+    /// SMTP password is already saved (the value is not returned).
     pub smtp_password_set: bool,
 
     // ── OIDC ──────────────────────────────────────────────
@@ -27,47 +45,48 @@ pub struct SettingsResponse {
     pub oidc_client_id: String,
     pub oidc_redirect_uri: String,
     pub oidc_post_login_url: String,
-    /// Client secret OIDC сохранён (значение наружу не отдаётся).
+    /// OIDC client secret is saved (the value is not returned).
     pub oidc_client_secret_set: bool,
 
-    // ── Приёмник MDM ────────────────────────────────────────────
+    // ── MDM receiver ────────────────────────────────────────────
     pub mdm_basic_user: String,
-    /// Токен webhook'а сохранён (значение наружу не отдаётся).
+    /// Webhook token is saved (the value is not returned).
     pub mdm_webhook_token_set: bool,
-    /// Пароль Basic сохранён (значение наружу не отдаётся).
+    /// Basic password is saved (the value is not returned).
     pub mdm_basic_password_set: bool,
 
-    // ── Исходящие вызовы в ESB ──────────────────────────────────
+    // ── Outbound calls to ESB ──────────────────────────────────
     pub esb_base_url: String,
     pub esb_username: String,
     pub esb_source_system_name: String,
-    /// Пароль ESB сохранён (значение наружу не отдаётся).
+    /// ESB password is saved (the value is not returned).
     pub esb_password_set: bool,
 
-    // ── Публичные настройки отображения (footer / страница помощи) ──
+    // ── Public display settings (footer / help page) ──
     pub instructions_url: String,
     pub support_email: String,
     pub support_phone: String,
     pub support_ext: String,
-    /// Кому из адресатов-ролей (модераторов, администраторов) не слать письма.
+    /// Which role-based recipients (moderators, admins) should not receive emails.
     pub notify_email_exclude: Vec<String>,
 
-    // ── LLM-микросервис ─────────────────────────────────────────
+    // ── LLM microservice ─────────────────────────────────────────
     pub webui_url: String,
     pub webui_model: String,
     pub webui_system_prompt: String,
-    /// Токен LLM-шлюза сохранён (значение наружу не отдаётся).
+    /// LLM gateway token is saved (the value is not returned).
     pub webui_token_set: bool,
 
-    /// Поля, заданные через env (read-only в админке): orgName, smtpHost, …
+    /// Fields set through env (read-only in the admin UI): orgName, smtpHost, …
     pub env_managed: Vec<String>,
-    /// Необязательное предупреждение по итогам сохранения (напр. OIDC discovery).
+    /// Optional warning after saving (e.g. OIDC discovery).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub warning: Option<String>,
 }
 
-/// Обновление настроек. `smtpPassword` опционален: пустой/отсутствующий — оставить
-/// прежний (чтобы не затирать секрет при сохранении формы).
+/// Update settings. `smtpPassword` is optional: if empty or absent, keep the existing value (so
+/// saving the form does not overwrite the secret).
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsUpdate {
@@ -76,8 +95,8 @@ pub struct SettingsUpdate {
     pub smtp_host: String,
     #[schema(minimum = 1, maximum = 65535)]
     pub smtp_port: u16,
-    /// Режим шифрования SMTP: none | starttls | tls.
-    #[schema(pattern = "^(none|starttls|tls)$")]
+    /// SMTP encryption mode: none | starttls | tls.
+    #[schema(value_type = SmtpSecurityMode)]
     pub smtp_security: String,
     pub smtp_username: String,
     pub smtp_from: String,
@@ -89,7 +108,7 @@ pub struct SettingsUpdate {
     pub oidc_issuer: String,
     #[serde(default)]
     pub oidc_client_id: String,
-    /// Пустой/отсутствующий — оставить прежний.
+    /// If empty or absent, keep the existing value.
     #[serde(default)]
     pub oidc_client_secret: Option<String>,
     #[serde(default)]
@@ -97,27 +116,27 @@ pub struct SettingsUpdate {
     #[serde(default)]
     pub oidc_post_login_url: String,
 
-    // ── Приёмник MDM ────────────────────────────────────────────
-    /// Пустой/отсутствующий — оставить прежний.
+    // ── MDM receiver ────────────────────────────────────────────
+    /// If empty or absent, keep the existing value.
     #[serde(default)]
     pub mdm_webhook_token: Option<String>,
     #[serde(default)]
     pub mdm_basic_user: String,
-    /// Пустой/отсутствующий — оставить прежний.
+    /// If empty or absent, keep the existing value.
     #[serde(default)]
     pub mdm_basic_password: Option<String>,
 
-    // ── Исходящие вызовы в ESB ──────────────────────────────────
+    // ── Outbound calls to ESB ──────────────────────────────────
     #[serde(default)]
     pub esb_base_url: String,
     #[serde(default)]
     pub esb_username: String,
-    /// Пустой/отсутствующий — оставить прежний.
+    /// If empty or absent, keep the existing value.
     #[serde(default)]
     pub esb_password: Option<String>,
     #[serde(default)]
     pub esb_source_system_name: String,
-    // Публичные настройки отображения.
+    // Public display settings.
     #[serde(default)]
     pub instructions_url: String,
     #[serde(default)]
@@ -129,14 +148,14 @@ pub struct SettingsUpdate {
     #[serde(default)]
     pub notify_email_exclude: Vec<String>,
 
-    // ── LLM-микросервис ─────────────────────────────────────────
+    // ── LLM microservice ─────────────────────────────────────────
     #[serde(default)]
     pub webui_url: String,
     #[serde(default)]
     pub webui_model: String,
     #[serde(default)]
     pub webui_system_prompt: String,
-    /// Пустой/отсутствующий — оставить прежний.
+    /// If empty or absent, keep the existing value.
     #[serde(default)]
     pub webui_token: Option<String>,
 }
@@ -144,7 +163,7 @@ pub struct SettingsUpdate {
 impl SettingsUpdate {
     pub(crate) fn into_settings(self, saved: Settings) -> ApiResult<Settings> {
         validate_port(self.smtp_port)?;
-        // Пустой/отсутствующий секрет оставляет прежнее значение в БД.
+        // An empty or absent secret leaves the existing DB value unchanged.
         let keep = |input: Option<String>, stored: String| {
             input.filter(|value| !value.is_empty()).unwrap_or(stored)
         };
